@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import PassportCell from '@/components/PassportCell.vue'
 import RowMenu from '@/components/RowMenu.vue'
@@ -13,7 +14,7 @@ import type { PassportEntry } from '@/types/passport'
  * picks the rest. The `actions` slot replaces the default ⋯ menu (Edit, Return to owner);
  * `extra-actions` adds buttons before them.
  */
-withDefaults(
+const props = withDefaults(
   defineProps<{
     entries: PassportEntry[]
     /** Id of the logged-in user (kept for callers; "Entered by" shows the real name). */
@@ -31,6 +32,12 @@ withDefaults(
     stickyActions?: boolean
     /** Show the serial number ("No.") first (the Passport Entry List). */
     showEntryNo?: boolean
+    /**
+     * Tick boxes (e.g. to return many passports together): the ticked ids, or null for no
+     * tick boxes. Only rows passing `selectable` get one.
+     */
+    selected?: Set<number> | null
+    selectable?: (entry: PassportEntry) => boolean
   }>(),
   {
     columns: () => ['reference', 'company', 'received', 'entered_by'],
@@ -40,9 +47,15 @@ withDefaults(
     defaultActions: true,
     stickyActions: false,
     showEntryNo: false,
+    selected: null,
+    selectable: () => true,
   },
 )
-defineEmits<{ return: [entry: PassportEntry] }>()
+const emit = defineEmits<{
+  return: [entry: PassportEntry]
+  /** The new set of ticked ids. */
+  'update:selected': [ids: Set<number>]
+}>()
 defineSlots<{
   actions?(props: { entry: PassportEntry }): unknown
   'extra-actions'?(props: { entry: PassportEntry }): unknown
@@ -50,6 +63,33 @@ defineSlots<{
 }>()
 
 const today = businessToday()
+
+/* ---------- Tick boxes ---------- */
+
+const tickable = computed(() => props.entries.filter((e) => props.selectable(e)))
+const allTicked = computed(
+  () =>
+    tickable.value.length > 0 && tickable.value.every((e) => props.selected?.has(e.id) ?? false),
+)
+const someTicked = computed(() => tickable.value.some((e) => props.selected?.has(e.id) ?? false))
+
+function tick(id: number) {
+  const next = new Set(props.selected ?? [])
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  emit('update:selected', next)
+}
+
+/** Ticks (or unticks) every row on this page; ticks on other pages stay. */
+function tickAll() {
+  const next = new Set(props.selected ?? [])
+  const all = allTicked.value
+  for (const e of tickable.value) {
+    if (all) next.delete(e.id)
+    else next.add(e.id)
+  }
+  emit('update:selected', next)
+}
 
 /** Right-pinned actions column: white background and a soft edge over scrolled cells. */
 const STICKY = STICKY_ACTIONS
@@ -62,6 +102,19 @@ const menuItemClass = 'block w-full px-4 py-2 text-left text-sm font-semibold ho
   <!-- Phones: cards -->
   <ul class="divide-y divide-stroke md:hidden">
     <li v-for="entry in entries" :key="entry.id" class="py-4" :class="rowClass?.(entry)" data-row>
+      <label
+        v-if="selected && selectable(entry)"
+        class="mb-2 inline-flex items-center gap-2 text-sm text-muted"
+      >
+        <input
+          type="checkbox"
+          class="h-4 w-4 rounded border-slate-300"
+          :checked="selected.has(entry.id)"
+          :data-select-row="entry.id"
+          @change="tick(entry.id)"
+        />
+        Tick
+      </label>
       <RouterLink
         :to="{ name: 'passport-detail', params: { id: entry.id } }"
         class="block min-w-0 rounded-sm"
@@ -135,6 +188,18 @@ const menuItemClass = 'block w-full px-4 py-2 text-left text-sm font-semibold ho
     <table class="w-full text-left text-sm">
       <thead :class="TABLE_HEAD">
         <tr>
+          <th v-if="selected" scope="col" class="w-8 py-3 pr-2">
+            <input
+              type="checkbox"
+              class="h-4 w-4 rounded border-slate-300"
+              :checked="allTicked"
+              :indeterminate="!allTicked && someTicked"
+              :disabled="tickable.length === 0"
+              aria-label="Tick all on this page"
+              data-select-all
+              @change="tickAll"
+            />
+          </th>
           <th v-if="showEntryNo" scope="col" class="py-3 pr-4 text-right font-semibold">No.</th>
           <template v-if="splitNameNumber">
             <th scope="col" class="py-3 pr-4 font-semibold whitespace-nowrap">Passport name</th>
@@ -162,6 +227,17 @@ const menuItemClass = 'block w-full px-4 py-2 text-left text-sm font-semibold ho
           :class="rowClass?.(entry)"
           data-row
         >
+          <td v-if="selected" class="py-3 pr-2">
+            <input
+              v-if="selectable(entry)"
+              type="checkbox"
+              class="h-4 w-4 rounded border-slate-300"
+              :checked="selected.has(entry.id)"
+              :aria-label="`Tick ${entry.passport_name}`"
+              :data-select-row="entry.id"
+              @change="tick(entry.id)"
+            />
+          </td>
           <td
             v-if="showEntryNo"
             class="py-3 pr-4 text-right text-slate-700 tabular-nums"

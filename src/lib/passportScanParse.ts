@@ -261,10 +261,19 @@ export function parseNameLine(text: string): string {
 }
 
 /** Address words: uppercase letters, digits and , . - / ( ); a lone "-" is kept. */
+/**
+ * The print's "J" read as "." or ".)" at a word's end ("NARAYANGAN.)"): letters followed by
+ * ".)" are never real, and Bangladeshi place names ending "GAN" are "-GANJ".
+ */
+function fixFinalJ(word: string): string {
+  return word.replace(/^([A-Z]{2,})\.\)(,?)$/, '$1J$2').replace(/^([A-Z]+GAN)[.)](,?)$/, '$1J$2')
+}
+
 function addressValue(raw: string): string {
   return beforeGap(raw)
     .split(/\s+/)
     .map(fixCapitalI)
+    .map(fixFinalJ)
     .filter((w) => /^[A-Z0-9][A-Z0-9.,'/()-]*$/.test(w) || w === '-')
     .join(' ')
     .replace(/^-\s*|\s*-$/g, '')
@@ -310,24 +319,30 @@ export function parsePersonalPage(text: string): PersonalPage {
 
   const address = labelled(/^.*?Perma?nent\s*Addr?ess\s*[:;.]?/i)
   if (address) {
-    // A long address wraps after a comma ("…LOHAJURY - 2338," / "KISHOREGANJ"); OCR may
-    // put a blank line between. Up to 2 more lines, while the address so far ends with ",".
+    // A long address wraps onto up to 2 more lines: after a comma ("…LOHAJURY - 2338," /
+    // "KISHOREGANJ"), or mid-phrase ("…NARAYANGANJ" / "SADAR - 1400, NARAYANGANJ"). OCR
+    // may put a blank line between; a line not after a comma must follow directly.
     const parts = [addressValue(address.value)]
+    let blank = false
     for (const line of lines.slice(address.index + 1)) {
-      if (!line) continue
+      if (!line) {
+        blank = true
+        continue
+      }
       if (line.includes(':') || /emergency|contact|name|relation/i.test(line)) break
-      if (parts.length > 2 || !parts[parts.length - 1]!.endsWith(',')) break
+      if (parts.length > 2) break
+      if (!parts[parts.length - 1]!.endsWith(',') && blank) break
       const more = addressValue(line)
-      if (/[A-Z]/.test(more)) parts.push(more)
+      // Address print is capitals: a line of mostly small letters is OCR noise.
+      const letters = beforeGap(line).replace(/[^A-Za-z]/g, '')
+      if (letters.replace(/[A-Z]/g, '').length > letters.length / 3) break
+      if (!/[A-Z]{2}/.test(more)) continue
+      parts.push(more)
+      blank = false
     }
-    // "…CHATOL - 2331," + "KISHOREGANJ": lines ending with a comma join with a space.
-    result.permanentAddress = parts
-      .filter(Boolean)
-      .reduce(
-        (all, part) => (!all ? part : all.endsWith(',') ? `${all} ${part}` : `${all}, ${part}`),
-        '',
-      )
-      .replace(/,$/, '')
+    // Lines join with a space: "…CHATOL - 2331," + "KISHOREGANJ", and a phrase split
+    // over two lines ("…NARAYANGANJ" + "SADAR - 1400, …") stays one phrase.
+    result.permanentAddress = parts.filter(Boolean).join(' ').replace(/,$/, '')
   }
 
   for (const key of Object.keys(result) as (keyof PersonalPage)[])
@@ -390,6 +405,18 @@ export function pickPassportName(
     if (page && nameLetters(page) === given + surname) return { name: page, verified: true }
     // A passport with no given name, or a misread separator: the same letters.
     if (page && nameLetters(page) === surname) return { name: page, verified: true }
+    // The "<<" between surname and given names misread as letters ("KUMARKKUTTOM"): the
+    // MRZ is surname then given names run together. Find the split in the page's words.
+    if (!given) {
+      for (let k = 1; k < words.length; k++) {
+        const head = words.slice(0, k).join(' ')
+        const tail = words.slice(k).join(' ')
+        if (nameLetters(tail) + nameLetters(head) === surname)
+          return { name: `${head} ${tail}`, verified: true }
+        if (nameLetters(head) + nameLetters(tail) === surname)
+          return { name: `${tail} ${head}`, verified: true }
+      }
+    }
   }
   // Nearly the same (the page's print misread, e.g. "TITU" as "TIT"): the MRZ wins. Its
   // fixed OCR font reads letters far more reliably. Only with the same number of words,

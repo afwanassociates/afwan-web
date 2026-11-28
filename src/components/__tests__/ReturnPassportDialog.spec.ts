@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ReturnPassportDialog from '../ReturnPassportDialog.vue'
-import { returnPassport } from '@/api/passports'
+import { bulkReturnPassports, returnPassport } from '@/api/passports'
 import { businessToday } from '@/lib/dates'
 import { makePassport } from '@/test/helpers'
 
-vi.mock('@/api/passports', () => ({ returnPassport: vi.fn() }))
+vi.mock('@/api/passports', () => ({ returnPassport: vi.fn(), bulkReturnPassports: vi.fn() }))
 
 const TARGET = {
   id: 7,
@@ -82,5 +82,54 @@ describe('ReturnPassportDialog', () => {
     expect(wrapper.emitted('returned')?.[0]).toEqual([updated])
     const opens = wrapper.emitted('update:open') ?? []
     expect(opens[opens.length - 1]).toEqual([false])
+  })
+
+  it('returns many ticked passports with one receiver and date, and lists the skipped', async () => {
+    vi.mocked(bulkReturnPassports).mockResolvedValue({
+      updated: [{ id: 7, passport_number: 'NW1234567', passport_name: 'KARIM MIAH' }],
+      skipped: [
+        {
+          id: 8,
+          passport_number: 'NW7654321',
+          passport_name: 'RAHIM',
+          reason: 'This passport is already returned.',
+        },
+      ],
+    })
+    wrapper = mount(ReturnPassportDialog, {
+      props: {
+        open: false,
+        passports: [
+          TARGET,
+          { ...TARGET, id: 8, passport_number: 'NW7654321', passport_name: 'RAHIM' },
+          { ...TARGET, id: 9, reference: { name: 'Karim Mia' } },
+        ],
+      },
+      attachTo: document.body,
+    })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+
+    expect(wrapper.get('[data-field="passports"]').text()).toContain(
+      'Abdul Agency (2), Karim Mia (1)',
+    )
+    await wrapper.get('[data-field="receiver_name"] input').setValue(' Rahim ')
+    await wrapper.get('[data-field="receiver_phone"] input').setValue('01711000000')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(returnPassport).not.toHaveBeenCalled()
+    expect(bulkReturnPassports).toHaveBeenCalledWith([7, 8, 9], {
+      return_date: businessToday(),
+      receiver_name: 'Rahim',
+      receiver_phone: '01711000000',
+      receiver_id_no: null,
+      remarks: null,
+    })
+    expect(wrapper.emitted('bulkReturned')).toHaveLength(1)
+    // Some skipped: the dialog stays open and says why.
+    expect(wrapper.get('[data-bulk-return-result]').text()).toContain(
+      'NW7654321: This passport is already returned.',
+    )
   })
 })

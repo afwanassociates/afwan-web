@@ -189,6 +189,17 @@ export interface PassportReturnInfo {
 }
 
 /** Body of POST /passports/{id}/return. */
+/** A bulk return (or undo): the passports done and the ones skipped with the reason. */
+export interface BulkReturnResult {
+  updated: { id: number; passport_number: string | null; passport_name: string | null }[]
+  skipped: {
+    id: number
+    passport_number: string | null
+    passport_name: string | null
+    reason: string
+  }[]
+}
+
 export interface PassportReturnPayload {
   /** YYYY-MM-DD, today or earlier */
   return_date: string

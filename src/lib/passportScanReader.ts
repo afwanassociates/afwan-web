@@ -42,6 +42,10 @@ export interface ScanReadResult {
   fields: ScanFields
   /** Fields read but not verified (e.g. a failed check digit): staff must check them. */
   unsure: (keyof ScanFields)[]
+  /** The whole scan as an image (JPEG data URL), for checking; a PDF's first page too. */
+  preview?: string
+  /** Each field's part of the scan (JPEG data URL), shown next to the field to check it. */
+  crops?: Partial<Record<keyof ScanFields, string>>
 }
 
 /** Below this sharpness (see scanSharpness) the OCR starts reading wrong values. */
@@ -62,10 +66,18 @@ export class ScanReaderUnavailable extends Error {}
 const MIN_WIDTH = 1000
 const MAX_WIDTH = 2000
 
+/** One pdf.js worker, reused for every PDF. */
+let pdfWorker: Worker | null = null
+
 async function pdfFirstPage(file: File): Promise<HTMLCanvasElement> {
   const pdfjs = await import('pdfjs-dist')
-  const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+  // The worker is bundled by Vite as a plain .js file: some servers (the live one) send
+  // .mjs files as text/plain, and browsers refuse to run a worker sent that way.
+  if (!pdfWorker) {
+    const PdfWorker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?worker')).default
+    pdfWorker = new PdfWorker()
+    pdfjs.GlobalWorkerOptions.workerPort = pdfWorker
+  }
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
   const page = await pdf.getPage(1)
   const base = page.getViewport({ scale: 1 })
@@ -198,26 +210,187 @@ export function scanSharpness(source: HTMLCanvasElement): number {
   return sumSq / n - mean * mean
 }
 
+/**
+ * Above this sharpness a scan is over-sharpened (scanners with strong sharpening turn the
+ * passport's fine background pattern into hard lines, and the OCR then sees a picture
+ * instead of text). Normal scans measure 450–900; such a scan measured 5300.
+ */
+export const SCAN_OVERSHARP = 2500
+
+/**
+ * Softens an over-sharpened scan: a small [1 2 1] blur, twice (about a 1 px Gaussian).
+ * Done by hand, not with canvas `filter`, so it works in every browser.
+ */
+function soften(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const { width, height } = canvas
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  const image = ctx.getImageData(0, 0, width, height)
+  const src = image.data
+  const tmp = new Uint8ClampedArray(src.length)
+  const pass = (from: Uint8ClampedArray, to: Uint8ClampedArray, dx: number, dy: number) => {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const xa = Math.max(0, x - dx)
+        const xb = Math.min(width - 1, x + dx)
+        const ya = Math.max(0, y - dy)
+        const yb = Math.min(height - 1, y + dy)
+        const i = (y * width + x) * 4
+        const a = (ya * width + xa) * 4
+        const b = (yb * width + xb) * 4
+        for (let c = 0; c < 3; c++)
+          to[i + c] = (from[a + c]! + 2 * from[i + c]! + from[b + c]!) >> 2
+        to[i + 3] = 255
+      }
+    }
+  }
+  for (let round = 0; round < 2; round++) {
+    pass(src, tmp, 1, 0) // horizontal
+    pass(tmp, src, 0, 1) // vertical
+  }
+  ctx.putImageData(image, 0, 0)
+  return canvas
+}
+
+/* ---------- Images for checking ---------- */
+
+/** The canvas (or part of it) as a JPEG data URL, at most `maxWidth` wide. */
+function jpeg(canvas: HTMLCanvasElement, area: Rect | null, maxWidth: number): string {
+  const r = area ?? { left: 0, top: 0, width: canvas.width, height: canvas.height }
+  const scale = Math.min(1, maxWidth / r.width)
+  const out = document.createElement('canvas')
+  out.width = Math.max(1, Math.round(r.width * scale))
+  out.height = Math.max(1, Math.round(r.height * scale))
+  const ctx = out.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, out.width, out.height)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(canvas, r.left, r.top, r.width, r.height, 0, 0, out.width, out.height)
+  return out.toDataURL('image/jpeg', 0.85)
+}
+
+/** An area clamped to the canvas, in whole pixels. */
+function clampRect(
+  canvas: HTMLCanvasElement,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): Rect {
+  const left = Math.max(0, Math.round(x0))
+  const top = Math.max(0, Math.round(y0))
+  return {
+    left,
+    top,
+    width: Math.max(1, Math.round(Math.min(canvas.width, x1)) - left),
+    height: Math.max(1, Math.round(Math.min(canvas.height, y1)) - top),
+  }
+}
+
+/** The first and last columns of an area with print in them (relative to it), or null. */
+function inkColumns(canvas: HTMLCanvasElement, area: Rect): [number, number] | null {
+  const { data } = canvas
+    .getContext('2d', { willReadFrequently: true })!
+    .getImageData(area.left, area.top, area.width, area.height)
+  let first = -1
+  let last = -1
+  for (let x = 0; x < area.width; x++) {
+    let dark = 0
+    for (let y = 0; y < area.height; y++) {
+      const i = (y * area.width + x) * 4
+      if (0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]! < 100) dark++
+    }
+    // Two dark pixels: a letter's stroke, not a speck.
+    if (dark >= 2) {
+      if (first < 0) first = x
+      last = x
+    }
+  }
+  return first < 0 ? null : [first, last]
+}
+
+/* ---------- The personal data page's barcode ---------- */
+
+/**
+ * The left edge of the barcode beside the personal data page's text, or null. The barcode
+ * is printed sideways: its bars are horizontal lines, all starting at the same left edge,
+ * much longer than any stroke of a letter.
+ */
+function barcodeLeft(
+  canvas: HTMLCanvasElement,
+  fromX: number,
+  toX: number,
+  top: number,
+  bottom: number,
+  minRun: number,
+): number | null {
+  const width = toX - fromX
+  const height = bottom - top
+  if (width < minRun || height < 1) return null
+  const { data } = canvas
+    .getContext('2d', { willReadFrequently: true })!
+    .getImageData(fromX, top, width, height)
+  const starts: number[] = []
+  for (let y = 0; y < height; y++) {
+    let run = 0
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      if (0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]! < 110) run++
+      else run = 0
+      if (run === minRun) {
+        starts.push(x - minRun + 1)
+        break
+      }
+    }
+  }
+  // The barcode: the leftmost place where a dozen or more lines start together (a fold or
+  // a page edge is one line; the emblem further right is not where the text must end).
+  starts.sort((a, b) => a - b)
+  const together = Math.max(3, Math.round(minRun / 4))
+  for (let i = 0; i + 11 < starts.length; i++) {
+    if (starts[i + 11]! - starts[i]! <= together) return fromX + starts[i]!
+  }
+  return null
+}
+
 /* ---------- The photo below the photo page ---------- */
 
 /**
- * Whether the area under the photo page holds a photo: tall enough (8%+ of the image)
- * and with enough dark pixels (hair, clothes), not blank paper.
+ * Whether the area under the photo page holds a photo: a block of non-white rows at
+ * least 6% of the image tall. Counting rows (not dark pixels over the whole area)
+ * finds a small photo on a full A4 page too, even with a light background and
+ * clothes; a page edge, a pen mark or a line of text is far too short to pass.
  */
 function hasPhotoBelow(canvas: HTMLCanvasElement, fromY: number): boolean {
   const top = Math.round(fromY)
   const height = canvas.height - top
-  if (height < canvas.height * 0.08) return false
-  const { data } = canvas.getContext('2d')!.getImageData(0, top, canvas.width, height)
-  let dark = 0
-  let total = 0
-  // Every 4th pixel is plenty.
-  for (let i = 0; i < data.length; i += 16) {
-    const luma = 0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!
-    if (luma < 100) dark++
-    total++
+  const minRun = canvas.height * 0.06
+  if (height < minRun) return false
+  const { width } = canvas
+  const { data } = canvas.getContext('2d')!.getImageData(0, top, width, height)
+  const STEP = 2
+  let run = 0
+  let gap = 0
+  for (let y = 0; y < height; y += STEP) {
+    let ink = 0
+    let n = 0
+    for (let x = 0; x < width; x += STEP) {
+      const i = (y * width + x) * 4
+      if (0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]! < 200) ink++
+      n++
+    }
+    if (ink / n >= 0.03) {
+      run += STEP + gap
+      gap = 0
+      if (run >= minRun) return true
+    } else if (run > 0 && gap < STEP * 3) {
+      // A few pale rows inside the photo (forehead, light shirt) do not end it.
+      gap += STEP
+    } else {
+      run = 0
+      gap = 0
+    }
   }
-  return total > 0 && dark / total > 0.015
+  return false
 }
 
 /* ---------- Reading ---------- */
@@ -239,8 +412,17 @@ const formatError = (reason: string) =>
 export async function readPassportScan(file: File): Promise<ScanReadResult> {
   const canvas = await toCanvas(file)
   // Unclear scans are refused before any reading: OCR on them gives wrong values.
-  if (scanSharpness(canvas) < SCAN_SHARPNESS_MIN)
-    return { formatError: SCAN_UNCLEAR, fields: {}, unsure: [] }
+  const sharpness = scanSharpness(canvas)
+  if (sharpness < SCAN_SHARPNESS_MIN) return { formatError: SCAN_UNCLEAR, fields: {}, unsure: [] }
+  // Staff see the scan as it is; only the OCR copy is softened.
+  let shown = canvas
+  if (sharpness > SCAN_OVERSHARP) {
+    shown = document.createElement('canvas')
+    shown.width = canvas.width
+    shown.height = canvas.height
+    shown.getContext('2d')!.drawImage(canvas, 0, 0)
+    soften(canvas)
+  }
   const worker = await ocrWorker()
   const today = todayApiDate()
   const W = canvas.width
@@ -319,8 +501,11 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
 
   // Pass 2: the MRZ band alone, cropped tight (page edges and the watermark below
   // confuse the OCR), with only MRZ characters allowed.
-  const mrzLeft = Math.min(line2.bbox.x0, line1?.bbox.x0 ?? Infinity)
-  const mrzRight = Math.max(line2.bbox.x1, line1?.bbox.x1 ?? 0)
+  // From the code's words, not the line boxes: a stray mark at the page edge can stretch
+  // a line's box far past the code.
+  const mrzWords = [...line2.words, ...(line1?.words ?? [])]
+  const mrzLeft = Math.min(...mrzWords.map((w) => w.bbox.x0))
+  const mrzRight = Math.max(...mrzWords.map((w) => w.bbox.x1))
   const bandLeft = Math.max(0, mrzLeft - lineHeight)
   const bandTop = Math.max(0, mrzTop - lineHeight * 0.8)
   const mrzText = await readArea(
@@ -358,8 +543,18 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
   const rowsAbove = anchor === father ? 2.6 : 3.6
   const personalTop = anchor ? Math.max(0, anchor.bbox.y0 - rowHeight * rowsAbove) : 0
   const personalLeft = anchor ? Math.max(0, anchor.bbox.x0 - rowHeight) : mrzLeft
-  // The text column ends before the barcode (~84% across); far-right noise is cut by a gap.
-  const personalRight = Math.min(W, mrzLeft + mrzWidth * 0.8)
+  // The text column ends just before the barcode (long addresses run close to it); when
+  // no barcode is found, at 80% of the MRZ width. Far-right noise is cut by a gap.
+  const barcode = barcodeLeft(
+    canvas,
+    Math.round(mrzLeft + mrzWidth * 0.6),
+    Math.round(Math.min(W, mrzRight + lineHeight)),
+    Math.round(anchor ? Math.max(0, anchor.bbox.y0 - lineHeight * 6) : 0),
+    Math.round(mrzTop - lineHeight * 4),
+    Math.round(lineHeight * 1.5),
+  )
+  const personalRight =
+    barcode !== null ? barcode - lineHeight * 0.3 : Math.min(W, mrzLeft + mrzWidth * 0.8)
   const personalBottom = anchor
     ? Math.min(anchor.bbox.y0 + (mrzTop - anchor.bbox.y0) * 0.45, mrzTop)
     : mrzTop * 0.5
@@ -453,5 +648,90 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
   if (personal.motherName) fields.mother_name = personal.motherName
   if (personal.permanentAddress) fields.permanent_address = personal.permanentAddress
 
-  return { formatError: null, fields, unsure }
+  return {
+    formatError: null,
+    fields,
+    unsure,
+    preview: jpeg(shown, null, 1400),
+    crops: fieldCrops(),
+  }
+
+  /**
+   * Where each filled field is on the scan: its row on the personal data page, or the
+   * printed value on the photo page (the MRZ line when the print was not found).
+   */
+  function fieldCrops(): Partial<Record<keyof ScanFields, string>> {
+    const crops: Partial<Record<keyof ScanFields, string>> = {}
+    const crop = (area: Rect) => jpeg(shown, area, 900)
+    // A row around a label's middle (values sit a little lower than their labels).
+    const row = (middle: number, rows = 1) =>
+      clampRect(
+        shown,
+        personalLeft,
+        middle - rowHeight * 0.55,
+        personalRight,
+        middle + rowHeight * (rows - 0.35),
+      )
+    const middleOf = (w: Word) => (w.bbox.y0 + w.bbox.y1) / 2
+    if (anchor) {
+      // Rows: Name, Father's, Mother's, Legal Guardian's, Permanent Address (2 lines).
+      const fatherRow = father ? middleOf(father) : middleOf(anchor) - rowHeight
+      // The values' column starts after the labels ("Father's Name:"): the name, father's
+      // and mother's rows show the value alone, so it can be shown big enough to check.
+      const labelEnd = words.find(
+        (w) =>
+          /^Name/i.test(w.text) &&
+          w.bbox.x0 > anchor.bbox.x0 &&
+          Math.abs(middleOf(w) - middleOf(anchor)) < rowHeight / 2,
+      )
+      const valueLeft = labelEnd ? labelEnd.bbox.x1 + rowHeight * 0.3 : null
+      const valueRow = (middle: number) => {
+        const band = clampRect(
+          shown,
+          valueLeft ?? personalLeft,
+          middle - rowHeight * 0.45,
+          personalRight,
+          middle + rowHeight * 0.55,
+        )
+        if (valueLeft === null) return band
+        const ink = inkColumns(shown, band)
+        if (!ink) return band
+        const pad = rowHeight * 0.4
+        return clampRect(
+          shown,
+          band.left + ink[0] - pad,
+          band.top,
+          band.left + ink[1] + pad,
+          band.top + band.height,
+        )
+      }
+      if (fields.passport_name) crops.passport_name = crop(valueRow(fatherRow - rowHeight))
+      if (fields.father_name) crops.father_name = crop(valueRow(fatherRow))
+      if (fields.mother_name)
+        crops.mother_name = crop(valueRow(mother ? middleOf(mother) : fatherRow + rowHeight))
+      if (fields.permanent_address) {
+        const label = words.find((w) => above(w) && /^perma/i.test(w.text))
+        crops.permanent_address = crop(
+          row(label ? middleOf(label) : fatherRow + rowHeight * 3, 1.9),
+        )
+      }
+    }
+    // The photo page's printed values. Its print is too faint under the security pattern
+    // to find by reading, but the layout is fixed: each value (with its label above) is
+    // at the same place relative to the MRZ, in MRZ widths.
+    const onLayout = (x0: number, x1: number, y0: number, y1: number) =>
+      crop(
+        clampRect(
+          shown,
+          mrzLeft + mrzWidth * x0,
+          mrzTop + mrzWidth * y0,
+          mrzLeft + mrzWidth * x1,
+          mrzTop + mrzWidth * y1,
+        ),
+      )
+    if (fields.passport_number) crops.passport_number = onLayout(0.55, 0.85, -0.53, -0.455)
+    if (fields.date_of_birth) crops.date_of_birth = onLayout(0.25, 0.5, -0.31, -0.248)
+    if (fields.passport_expiry_date) crops.passport_expiry_date = onLayout(0.25, 0.5, -0.152, -0.09)
+    return crops
+  }
 }

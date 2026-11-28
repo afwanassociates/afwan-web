@@ -8,6 +8,8 @@ import ArrowIcon from '@/components/ArrowIcon.vue'
 import MedicalSlipModal from '@/components/MedicalSlipModal.vue'
 import PassportTable from '@/components/PassportTable.vue'
 import ReturnPassportDialog from '@/components/ReturnPassportDialog.vue'
+import SelectionActionBar from '@/components/SelectionActionBar.vue'
+import { useBulkReturn } from '@/composables/useBulkReturn'
 import AssignAgentDialog from '@/components/agents/AssignAgentDialog.vue'
 import BulkAssignAgentDialog from '@/components/agents/BulkAssignAgentDialog.vue'
 import { AGENT_ASSIGNER_ROLES } from '@/lib/agents'
@@ -375,6 +377,18 @@ function afterReturn() {
   workflow.refresh()
 }
 
+/* Ticked passports, returned together (one receiver and date); another tab or search
+   starts with nothing ticked. */
+const bulkReturn = useBulkReturn(
+  () => list.value?.data,
+  () => JSON.stringify({ ...filters.value, page: undefined }),
+)
+
+function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
+  bulkReturn.done(result)
+  afterReturn()
+}
+
 const TABS: { key: AgentTab; label: string }[] = [
   { key: 'none', label: 'Waiting for Agent' },
   { key: 'approved', label: 'Ready for Medical' },
@@ -593,6 +607,20 @@ const inputClass =
         </div>
 
         <div v-else :class="{ 'opacity-60 transition-opacity': isLoading }">
+          <div v-if="bulkReturn.enabled.value" class="mb-3">
+            <SelectionActionBar
+              v-if="bulkReturn.selected.value.size > 0"
+              :count="bulkReturn.selected.value.size"
+              label="Return to owner"
+              danger
+              data-bulk-return
+              @run="bulkReturn.ask"
+              @clear="bulkReturn.selected.value = new Set()"
+            />
+            <p v-else class="text-xs text-muted" data-bulk-hint>
+              Tick passports to return them to their owners together.
+            </p>
+          </div>
           <PassportTable
             :entries="list.data"
             :current-user-id="auth.user?.id ?? null"
@@ -603,6 +631,9 @@ const inputClass =
             "
             split-name-number
             show-entry-no
+            :selected="bulkReturn.enabled.value ? bulkReturn.selected.value : null"
+            :selectable="bulkReturn.selectable"
+            @update:selected="bulkReturn.selected.value = $event"
             @return="askReturn"
           >
             <template #extra-actions="{ entry }">
@@ -682,6 +713,11 @@ const inputClass =
       v-model:open="returnOpen"
       :passport="returnTarget"
       @returned="afterReturn"
+    />
+    <ReturnPassportDialog
+      v-model:open="bulkReturn.open.value"
+      :passports="bulkReturn.passports.value"
+      @bulk-returned="afterReturnMany"
     />
   </div>
 </template>

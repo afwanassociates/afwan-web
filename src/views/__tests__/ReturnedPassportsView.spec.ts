@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ReturnedPassportsView from '../ReturnedPassportsView.vue'
-import { listReturnedPassports, undoPassportReturn } from '@/api/passports'
+import { bulkUndoPassportReturns, listReturnedPassports, undoPassportReturn } from '@/api/passports'
 import { useAuthStore } from '@/stores/auth'
 import { makePassport, makeUser } from '@/test/helpers'
 import type { Role } from '@/types/auth'
@@ -12,6 +12,7 @@ import type { ReturnedPassport } from '@/types/passport'
 vi.mock('@/api/passports', () => ({
   listReturnedPassports: vi.fn(),
   undoPassportReturn: vi.fn(),
+  bulkUndoPassportReturns: vi.fn(),
   downloadReturnedPassportsCsv: vi.fn(),
 }))
 vi.mock('@/api/reports', () => ({ fetchCompanyReport: vi.fn(async () => ({ data: [] })) }))
@@ -55,8 +56,8 @@ const page = (data: ReturnedPassport[]) => ({
 
 let wrapper: VueWrapper
 
-async function mountAs(role: Role, canUndo: boolean) {
-  vi.mocked(listReturnedPassports).mockResolvedValue(page([row(canUndo)]) as never)
+async function mountAs(role: Role, canUndo: boolean, rows?: ReturnedPassport[]) {
+  vi.mocked(listReturnedPassports).mockResolvedValue(page(rows ?? [row(canUndo)]) as never)
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().user = makeUser({ role })
@@ -117,5 +118,51 @@ describe('Returned Passports', () => {
 
     expect(undoPassportReturn).toHaveBeenCalledWith(20)
     expect(listReturnedPassports).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Returned Passports: undo many', () => {
+  const second: ReturnedPassport = {
+    ...row(true),
+    id: 4,
+    passport: { id: 21, entry_no: 13, passport_name: 'RAHIM MIA', passport_number: 'NW7654321' },
+    reference: { id: 9, name: 'Karim Mia' },
+  }
+
+  it('lets the operations head tick returns and undo them together', async () => {
+    vi.mocked(bulkUndoPassportReturns).mockResolvedValue({
+      updated: [
+        { id: 20, passport_number: 'NW1234567', passport_name: 'KARIM MIAH' },
+        { id: 21, passport_number: 'NW7654321', passport_name: 'RAHIM MIA' },
+      ],
+      skipped: [],
+    })
+    await mountAs('operation_head', true, [row(true), second])
+
+    expect(wrapper.find('[data-bulk-undo-return]').exists()).toBe(false)
+    await wrapper.get('[data-select-all]').setValue(true)
+    expect(wrapper.get('[data-bulk-undo-return]').text()).toContain('2 ticked')
+
+    await wrapper.get('[data-bulk-undo-return] [data-selection-run]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-undo-references]')?.textContent).toContain(
+      'Abdul Agency (1), Karim Mia (1)',
+    )
+    const confirm = [...document.body.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Undo returns',
+    )!
+    confirm.click()
+    await flushPromises()
+
+    expect(bulkUndoPassportReturns).toHaveBeenCalledWith([20, 21])
+    expect(undoPassportReturn).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-bulk-undo-return]').exists()).toBe(false)
+  })
+
+  it('shows no tick boxes to other roles', async () => {
+    await mountAs('accounts', false, [row(false), second])
+
+    expect(wrapper.find('[data-select-all]').exists()).toBe(false)
+    expect(wrapper.find('[data-select-row]').exists()).toBe(false)
   })
 })

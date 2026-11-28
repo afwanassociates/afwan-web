@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 import SearchSelect from '@/components/SearchSelect.vue'
 import QuickAddModal, { type QuickAddValues } from '@/components/QuickAddModal.vue'
 import CountrySelect from '@/components/CountrySelect.vue'
+import ScanCrop from '@/components/ScanCrop.vue'
 import ScanFileInput from '@/components/ScanFileInput.vue'
 import { SCAN_TOO_LARGE_FOR_SERVER } from '@/api/passportScan'
 import {
@@ -166,6 +167,23 @@ const scanFilled = ref<(keyof ScanFields)[]>([])
 const scanUnsure = ref<(keyof ScanFields)[]>([])
 /** The scan could not be read automatically (the OCR engine did not load). */
 const scanUnread = ref(false)
+/** The scan as an image, and each filled field's part of it, for checking the values. */
+const scanPreview = ref<string | null>(null)
+const scanCrops = ref<Partial<Record<keyof ScanFields, string>>>({})
+/** A filled field's part of the scan, shown under it. */
+const scanCropOf = (key: keyof ScanFields) =>
+  scanFilled.value.includes(key) ? (scanCrops.value[key] ?? null) : null
+
+/** Read and write each form field the scan can fill. */
+const scanFieldSetters: Record<keyof ScanFields, [() => string, (value: string) => void]> = {
+  passport_name: [() => passportName.value, (v) => (passportName.value = v)],
+  passport_number: [() => passportNumber.value, (v) => (passportNumber.value = v)],
+  passport_expiry_date: [() => expiryDate.value, (v) => (expiryDate.value = v)],
+  date_of_birth: [() => dateOfBirth.value, (v) => (dateOfBirth.value = v)],
+  father_name: [() => fatherName.value, (v) => (fatherName.value = v)],
+  mother_name: [() => motherName.value, (v) => (motherName.value = v)],
+  permanent_address: [() => permanentAddress.value, (v) => (permanentAddress.value = v)],
+}
 
 /**
  * Reads a chosen scan: refuses one in the wrong format, else fills the form from it.
@@ -176,30 +194,28 @@ async function checkScan(file: File): Promise<string | null> {
   scanFilled.value = []
   scanUnsure.value = []
   scanUnread.value = false
+  scanPreview.value = null
+  scanCrops.value = {}
   let result
   try {
     result = await readPassportScan(file)
   } catch (error) {
-    // The reader itself failed (offline, old browser): keep the file, type by hand.
-    if (!(error instanceof ScanReaderUnavailable)) console.error(error)
-    scanUnread.value = true
-    return null
+    // The OCR engine could not be downloaded (offline): keep the file, type by hand.
+    if (error instanceof ScanReaderUnavailable) {
+      scanUnread.value = true
+      return null
+    }
+    // Anything else (a damaged file, a PDF that cannot be opened): refuse it, so a scan is
+    // never uploaded without its format and clarity checks.
+    console.error(error)
+    return 'This file could not be checked. Please try again, or upload the scan as a JPG image.'
   }
   if (result.formatError) return result.formatError
 
-  const setters: Record<keyof ScanFields, [() => string, (value: string) => void]> = {
-    passport_name: [() => passportName.value, (v) => (passportName.value = v)],
-    passport_number: [() => passportNumber.value, (v) => (passportNumber.value = v)],
-    passport_expiry_date: [() => expiryDate.value, (v) => (expiryDate.value = v)],
-    date_of_birth: [() => dateOfBirth.value, (v) => (dateOfBirth.value = v)],
-    father_name: [() => fatherName.value, (v) => (fatherName.value = v)],
-    mother_name: [() => motherName.value, (v) => (motherName.value = v)],
-    permanent_address: [() => permanentAddress.value, (v) => (permanentAddress.value = v)],
-  }
   const filled: (keyof ScanFields)[] = []
   for (const key of Object.keys(SCAN_FIELD_LABELS) as (keyof ScanFields)[]) {
     const value = result.fields[key]
-    const [get, set] = setters[key]
+    const [get, set] = scanFieldSetters[key]
     if (!value || (isEdit.value && get())) continue
     set(value)
     clearError(key)
@@ -207,6 +223,8 @@ async function checkScan(file: File): Promise<string | null> {
   }
   scanFilled.value = filled
   scanUnsure.value = result.unsure.filter((key) => filled.includes(key))
+  scanPreview.value = result.preview ?? null
+  scanCrops.value = result.crops ?? {}
   return null
 }
 
@@ -221,12 +239,19 @@ const labelsOf = (keys: (keyof ScanFields)[]) => keys.map((k) => SCAN_FIELD_LABE
 /** A field filled from the scan that could not be verified: shown with an amber border. */
 const isUnsure = (key: keyof ScanFields) => scanUnsure.value.includes(key)
 
-// Removing the scan clears its notice (the filled values stay).
+// Removing the scan resets what it filled (in edit mode those fields were empty before)
+// and clears its notice, so a wrong scan leaves nothing behind.
 watch(scanFile, (file) => {
   if (!file) {
+    for (const key of scanFilled.value) {
+      scanFieldSetters[key][1]('')
+      clearError(key)
+    }
     scanFilled.value = []
     scanUnsure.value = []
     scanUnread.value = false
+    scanPreview.value = null
+    scanCrops.value = {}
   }
 })
 /** Form-level error: network, server, permission. */
@@ -266,6 +291,8 @@ function clearForm() {
   scanFilled.value = []
   scanUnsure.value = []
   scanUnread.value = false
+  scanPreview.value = null
+  scanCrops.value = {}
   reference.value = null
   company.value = null
   errors.value = {}
@@ -663,6 +690,7 @@ const inputClass =
                 :progress="uploadProgress"
                 :disabled="isSaving"
                 :check="checkScan"
+                :preview="scanPreview"
                 checking-label="Reading the scan… this takes a few seconds."
                 :hint="`JPG, PNG or PDF, up to 5 MB. ${SCAN_FORMAT_HELP} Blurry or unclear scans are refused.`"
                 @clear-error="scanError = undefined"
@@ -674,8 +702,8 @@ const inputClass =
                 data-scan-filled
               >
                 <p>
-                  Filled from the scan: {{ labelsOf(scanFilled) }}. Please check them against the
-                  passport.
+                  Filled from the scan: {{ labelsOf(scanFilled) }}. Check each one against the part
+                  of the scan shown under it.
                 </p>
                 <p v-if="scanUnsure.length > 0" class="mt-1 font-semibold text-amber-800">
                   Could not be verified, check carefully: {{ labelsOf(scanUnsure) }}.
@@ -734,6 +762,12 @@ const inputClass =
               >
                 {{ errors.passport_name }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('passport_name')"
+                :src="scanCropOf('passport_name')!"
+                :label="SCAN_FIELD_LABELS.passport_name"
+                big
+              />
             </div>
             <!-- 2. Passport number -->
             <div data-field="passport_number">
@@ -780,6 +814,11 @@ const inputClass =
               >
                 {{ errors.passport_number }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('passport_number')"
+                :src="scanCropOf('passport_number')!"
+                :label="SCAN_FIELD_LABELS.passport_number"
+              />
             </div>
             <!-- 3. Passport expiry date -->
             <div data-field="passport_expiry_date">
@@ -815,6 +854,11 @@ const inputClass =
               >
                 {{ errors.passport_expiry_date }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('passport_expiry_date')"
+                :src="scanCropOf('passport_expiry_date')!"
+                :label="SCAN_FIELD_LABELS.passport_expiry_date"
+              />
             </div>
             <!-- 4. Date of birth -->
             <div data-field="date_of_birth">
@@ -849,6 +893,11 @@ const inputClass =
               >
                 {{ errors.date_of_birth }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('date_of_birth')"
+                :src="scanCropOf('date_of_birth')!"
+                :label="SCAN_FIELD_LABELS.date_of_birth"
+              />
             </div>
             <!-- 4a. Father's name (personal data page) -->
             <div data-field="father_name">
@@ -883,6 +932,12 @@ const inputClass =
               >
                 {{ errors.father_name }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('father_name')"
+                :src="scanCropOf('father_name')!"
+                :label="SCAN_FIELD_LABELS.father_name"
+                big
+              />
             </div>
             <!-- 4b. Mother's name -->
             <div data-field="mother_name">
@@ -917,6 +972,12 @@ const inputClass =
               >
                 {{ errors.mother_name }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('mother_name')"
+                :src="scanCropOf('mother_name')!"
+                :label="SCAN_FIELD_LABELS.mother_name"
+                big
+              />
             </div>
             <!-- 4c. Permanent address: full width -->
             <div class="sm:col-span-2" data-field="permanent_address">
@@ -954,6 +1015,12 @@ const inputClass =
               >
                 {{ errors.permanent_address }}
               </p>
+              <ScanCrop
+                v-if="scanCropOf('permanent_address')"
+                :src="scanCropOf('permanent_address')!"
+                :label="SCAN_FIELD_LABELS.permanent_address"
+                tall
+              />
             </div>
             <!-- 5. Reference (required): one search for every reference; full width -->
             <div class="sm:col-span-2" data-field="reference">

@@ -6,6 +6,7 @@ import BulkActionBar, { type BulkAction } from '@/components/BulkActionBar.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import StepResultDialog from '@/components/StepResultDialog.vue'
 import ReturnPassportDialog from '@/components/ReturnPassportDialog.vue'
+import SelectionActionBar from '@/components/SelectionActionBar.vue'
 import StepStartPopover from '@/components/StepStartPopover.vue'
 import TopModal from '@/components/TopModal.vue'
 import DatePopover from '@/components/DatePopover.vue'
@@ -37,7 +38,7 @@ import { STICKY_ACTIONS, TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClass
 import { finalStatuses, isRecordStep, statusLabel, stepResultPayload } from '@/lib/workflow'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
-import type { CompanySummary, ReferenceSummary } from '@/types/passport'
+import type { BulkReturnResult, CompanySummary, ReferenceSummary } from '@/types/passport'
 import type { AgentTabCounts } from '@/types/agents'
 import AgentFilterBar from '@/components/agents/AgentFilterBar.vue'
 import RowMenu from '@/components/RowMenu.vue'
@@ -1207,8 +1208,33 @@ const returnTarget = ref<StepListRow | null>(null)
 const returnOpen = ref(false)
 
 function askReturn(row: StepListRow) {
+  returnMany.value = []
   returnTarget.value = row
   returnOpen.value = true
+}
+
+/* Ticked passports, returned together (one receiver and date). */
+const canSelect = computed(() => hasBulk.value || canReturn.value)
+/** Rows seen on any page since the last filter change: ticks survive paging. */
+const seenRows = new Map<number, StepListRow>()
+watch(list, (page) => {
+  for (const row of page?.data ?? []) seenRows.set(row.id, row)
+})
+const returnMany = ref<StepListRow[]>([])
+
+function askReturnMany() {
+  returnTarget.value = null
+  returnMany.value = [...selected.value]
+    .map((id) => seenRows.get(id))
+    .filter((row): row is StepListRow => row !== undefined)
+  returnOpen.value = true
+}
+
+function afterReturnMany(result: BulkReturnResult) {
+  // The skipped ones stay ticked.
+  selected.value = new Set(result.skipped.map((p) => p.id))
+  load()
+  workflow.refresh()
 }
 
 function afterReturn() {
@@ -1480,18 +1506,31 @@ function afterReturn() {
             </div>
           </div>
 
-          <!-- Bulk update: the bar once passports are ticked -->
-          <div v-if="hasBulk" class="mt-4">
+          <!-- Bulk update / return: the bars once passports are ticked -->
+          <div v-if="canSelect" class="mt-4 space-y-3">
             <BulkActionBar
-              v-if="selected.size > 0"
+              v-if="hasBulk && selected.size > 0"
               :count="selected.size"
               :actions="bulkActions"
               :busy="bulkBusy"
               @apply="askBulk"
               @clear="selected = new Set()"
             />
-            <p v-else class="text-xs text-muted" data-bulk-hint>
-              Tick passports to update them together.
+            <SelectionActionBar
+              v-if="canReturn && selected.size > 0"
+              :count="selected.size"
+              label="Return to owner"
+              danger
+              data-bulk-return
+              @run="askReturnMany"
+              @clear="selected = new Set()"
+            />
+            <p v-if="selected.size === 0" class="text-xs text-muted" data-bulk-hint>
+              {{
+                hasBulk
+                  ? 'Tick passports to update them together.'
+                  : 'Tick passports to return them to their owners together.'
+              }}
             </p>
           </div>
 
@@ -1510,7 +1549,7 @@ function afterReturn() {
                 <table class="w-full text-left text-sm" data-step-table>
                   <thead :class="TABLE_HEAD">
                     <tr>
-                      <th v-if="hasBulk" scope="col" class="w-8 py-3 pr-2">
+                      <th v-if="canSelect" scope="col" class="w-8 py-3 pr-2">
                         <input
                           type="checkbox"
                           class="h-4 w-4 rounded border-slate-300"
@@ -1604,7 +1643,7 @@ function afterReturn() {
                       class="align-middle"
                       :data-row="row.id"
                     >
-                      <td v-if="hasBulk" class="py-3 pr-2">
+                      <td v-if="canSelect" class="py-3 pr-2">
                         <input
                           type="checkbox"
                           class="h-4 w-4 rounded border-slate-300"
@@ -2024,7 +2063,9 @@ function afterReturn() {
       <ReturnPassportDialog
         v-model:open="returnOpen"
         :passport="returnTarget"
+        :passports="returnMany"
         @returned="afterReturn"
+        @bulk-returned="afterReturnMany"
       />
       <DatePopover
         v-if="booking"

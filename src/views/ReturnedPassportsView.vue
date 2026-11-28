@@ -5,8 +5,10 @@ import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import PassportListBody from '@/components/PassportListBody.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
+import SelectionActionBar from '@/components/SelectionActionBar.vue'
 import { searchCompanies } from '@/api/companies'
 import {
+  bulkUndoPassportReturns,
   downloadReturnedPassportsCsv,
   listReturnedPassports,
   undoPassportReturn,
@@ -18,7 +20,7 @@ import { countryName } from '@/lib/companyReport'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { referenceSubtitle, searchReferenceOptions } from '@/lib/referenceOptions'
-import { canAccessArea } from '@/lib/roles'
+import { PASSPORT_MANAGER_ROLES, canAccessArea } from '@/lib/roles'
 import { TABLE_HEAD } from '@/lib/tableClasses'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
@@ -246,6 +248,89 @@ async function confirmUndo() {
   }
 }
 
+/* ---------- Undo many returns at once (the operations head) ---------- */
+
+/** Tick boxes only for the people who undo returns. */
+const canUndoMany = computed(() => !!auth.user && PASSPORT_MANAGER_ROLES.includes(auth.user.role))
+/** Ticked passports (their ids); ticks survive paging, another search clears them. */
+const selected = ref(new Set<number>())
+const seenRows = new Map<number, ReturnedPassport>()
+watch(list, (page) => page?.data.forEach((row) => seenRows.set(row.passport.id, row)))
+watch(
+  () => JSON.stringify({ ...filters.value, page: undefined }),
+  () => (selected.value = new Set()),
+)
+
+const undoableOnPage = computed(() => (list.value?.data ?? []).filter((row) => row.can_undo))
+const allOnPageTicked = computed(
+  () =>
+    undoableOnPage.value.length > 0 &&
+    undoableOnPage.value.every((row) => selected.value.has(row.passport.id)),
+)
+
+function tick(id: number) {
+  const next = new Set(selected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selected.value = next
+}
+
+function tickAllOnPage() {
+  const next = new Set(selected.value)
+  const all = allOnPageTicked.value
+  for (const row of undoableOnPage.value) {
+    if (all) next.delete(row.passport.id)
+    else next.add(row.passport.id)
+  }
+  selected.value = next
+}
+
+/** "Shamim Ahmed (3), Karim Mia (1)": who the ticked passports belong to. */
+const tickedReferences = computed(() => {
+  const counts = new Map<string, number>()
+  for (const id of selected.value) {
+    const name = seenRows.get(id)?.reference?.name ?? 'No reference'
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts.entries()].map(([name, n]) => `${name} (${n})`).join(', ')
+})
+
+const undoManyOpen = ref(false)
+const undoManyBusy = ref(false)
+const undoManyError = ref<string | null>(null)
+
+function askUndoMany() {
+  undoManyError.value = null
+  undoManyOpen.value = true
+}
+
+async function confirmUndoMany() {
+  if (undoManyBusy.value || selected.value.size === 0) return
+  undoManyBusy.value = true
+  undoManyError.value = null
+  try {
+    const result = await bulkUndoPassportReturns([...selected.value])
+    if (result.updated.length)
+      toast.success(`${result.updated.length} passport(s) back where they were.`)
+    // The skipped ones stay ticked, with the reason.
+    selected.value = new Set(result.skipped.map((p) => p.id))
+    if (result.skipped.length) {
+      undoManyError.value = result.skipped
+        .map((p) => `${p.passport_number ?? `#${p.id}`}: ${p.reason}`)
+        .join(' ')
+    } else undoManyOpen.value = false
+    load()
+    workflow.refresh()
+  } catch (error) {
+    const code = errorStatus(error)
+    if (code === 403) undoManyError.value = 'Only the Operations Head can undo a return.'
+    else if (code !== 401)
+      undoManyError.value = errorMessage(error, 'Could not undo the returns. Please try again.')
+  } finally {
+    undoManyBusy.value = false
+  }
+}
+
 const emptyTitle = computed(() =>
   hasFilters.value ? 'No returned passports match these searches.' : 'No passports returned yet.',
 )
@@ -366,6 +451,20 @@ const td = 'py-3 pr-4 text-slate-800'
         </button>
       </div>
 
+      <div v-if="canUndoMany" class="mt-4">
+        <SelectionActionBar
+          v-if="selected.size > 0"
+          :count="selected.size"
+          label="Undo return"
+          data-bulk-undo-return
+          @run="askUndoMany"
+          @clear="selected = new Set()"
+        />
+        <p v-else class="text-xs text-muted" data-bulk-hint>
+          Tick passports to undo their returns together.
+        </p>
+      </div>
+
       <div class="mt-6 border-t border-stroke pt-2">
         <PassportListBody
           :list="list"
@@ -379,6 +478,21 @@ const td = 'py-3 pr-4 text-slate-800'
             <table class="w-full text-left text-sm">
               <thead :class="TABLE_HEAD">
                 <tr>
+                  <th v-if="canUndoMany" scope="col" class="w-8 py-3 pr-2">
+                    <input
+                      type="checkbox"
+                      class="h-4 w-4 rounded border-slate-300"
+                      :checked="allOnPageTicked"
+                      :indeterminate="
+                        !allOnPageTicked &&
+                        undoableOnPage.some((row) => selected.has(row.passport.id))
+                      "
+                      :disabled="undoableOnPage.length === 0"
+                      aria-label="Tick all on this page"
+                      data-select-all
+                      @change="tickAllOnPage"
+                    />
+                  </th>
                   <th scope="col" :class="[th, 'text-right']">No.</th>
                   <th scope="col" :class="th">Passport</th>
                   <th scope="col" :class="th">Reference</th>
@@ -396,6 +510,17 @@ const td = 'py-3 pr-4 text-slate-800'
               </thead>
               <tbody class="divide-y divide-stroke">
                 <tr v-for="row in list?.data ?? []" :key="row.id" class="align-top" data-row>
+                  <td v-if="canUndoMany" class="py-3 pr-2">
+                    <input
+                      v-if="row.can_undo"
+                      type="checkbox"
+                      class="h-4 w-4 rounded border-slate-300"
+                      :checked="selected.has(row.passport.id)"
+                      :aria-label="`Tick ${row.passport.passport_name}`"
+                      :data-select-row="row.passport.id"
+                      @change="tick(row.passport.id)"
+                    />
+                  </td>
                   <td :class="[td, 'text-right tabular-nums']">{{ row.passport.entry_no }}</td>
                   <td :class="td">
                     <RouterLink
@@ -452,6 +577,21 @@ const td = 'py-3 pr-4 text-slate-800'
         goes back to {{ undoTarget.stage_label }}, exactly where it was. The return stays in the
         history.
       </p>
+    </ConfirmDialog>
+
+    <ConfirmDialog
+      v-model:open="undoManyOpen"
+      :title="`Undo ${selected.size} returns`"
+      confirm-label="Undo returns"
+      :busy="undoManyBusy"
+      :error="undoManyError"
+      @confirm="confirmUndoMany"
+    >
+      <p>
+        Bring these <strong>{{ selected.size }} passports</strong> back into the workflow? Each goes
+        back to the step it was at. The returns stay in the history.
+      </p>
+      <p class="mt-2 text-sm text-muted" data-undo-references>{{ tickedReferences }}</p>
     </ConfirmDialog>
   </div>
 </template>

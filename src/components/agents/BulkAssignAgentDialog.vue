@@ -4,19 +4,19 @@ import BaseDialog from '@/components/staff/BaseDialog.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import { bulkAssignAgent, searchAgents } from '@/api/agents'
 import { listPassports } from '@/api/passports'
-import { searchReferences } from '@/api/references'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
 import { businessToday, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import type { AgentSummary, BulkAgentResult } from '@/types/agents'
-import type { PassportEntry, Reference } from '@/types/passport'
+import type { PassportEntry } from '@/types/passport'
 
 /**
  * Data entry: one recruitment agent and date for many passports at once (e.g. the passports that
  * went to agents before this feature). Lists passports with no agent and none waiting, at any
- * stage. Choosing a reference lists only its passports and ticks them all (reference-wise). Each goes to the Operations Head for approval; passports that cannot be assigned are
- * listed with the reason.
+ * stage, grouped by reference: a reference's tick box ticks all its passports, and any number
+ * of references (or single passports) can be ticked together. Each goes to the Operations
+ * Head for approval; passports that cannot be assigned are listed with the reason.
  */
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [] }>()
@@ -27,12 +27,8 @@ const dateId = useId()
 const remarkId = useId()
 const today = businessToday()
 
-const PER_PAGE = 100
-/** A reference's passports are all listed (the API's most per page). */
-const REFERENCE_PER_PAGE = 300
-
-const reference = ref<Reference | null>(null)
-const fetchReferences = (q: string) => searchReferences({ q })
+/** The API's most per page: every reference's passports are listed together. */
+const PER_PAGE = 300
 
 const search = ref('')
 const passports = ref<PassportEntry[]>([])
@@ -40,6 +36,8 @@ const total = ref(0)
 const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 const selected = ref<Set<number>>(new Set())
+/** Every passport listed since the dialog opened: ticks stay while a search hides them. */
+const known = ref(new Map<number, PassportEntry>())
 
 const agent = ref<AgentSummary | null>(null)
 const date = ref(today)
@@ -57,18 +55,16 @@ async function load() {
   try {
     const page = await listPassports({
       q: search.value.trim() || undefined,
-      reference_id: reference.value?.id,
       agent_status: 'none',
       medical_status: 'all',
       sort: 'passport_received_date',
       direction: 'asc',
-      per_page: reference.value ? REFERENCE_PER_PAGE : PER_PAGE,
+      per_page: PER_PAGE,
     })
     if (id !== requestId) return
     passports.value = page.data
     total.value = page.meta.total
-    // Reference-wise: every passport of the reference is ticked.
-    if (reference.value) selected.value = new Set(page.data.map((p) => p.id))
+    known.value = new Map([...known.value, ...page.data.map((p) => [p.id, p] as const)])
   } catch (error) {
     if (id === requestId && errorStatus(error) !== 401)
       loadError.value = errorMessage(error, 'Could not load the passports.')
@@ -81,8 +77,8 @@ const debounced = useDebounce(load, 300)
 watch(open, (isOpen) => {
   if (!isOpen) return
   search.value = ''
-  reference.value = null
   selected.value = new Set()
+  known.value = new Map()
   agent.value = null
   date.value = today
   remark.value = ''
@@ -92,11 +88,60 @@ watch(open, (isOpen) => {
   load()
 })
 
-// A new reference lists (and ticks) its own passports.
-watch(reference, () => {
-  if (!open.value) return
-  selected.value = new Set()
-  load()
+/* ---------- Grouped by reference ---------- */
+
+interface ReferenceGroup {
+  key: string
+  name: string
+  passports: PassportEntry[]
+}
+
+const referenceKey = (p: PassportEntry) => (p.reference ? String(p.reference.id) : 'none')
+
+/** The listed passports by reference, A to Z; passports without one last. */
+const groups = computed<ReferenceGroup[]>(() => {
+  const byKey = new Map<string, ReferenceGroup>()
+  for (const p of passports.value) {
+    const key = referenceKey(p)
+    let group = byKey.get(key)
+    if (!group) {
+      group = { key, name: p.reference?.name ?? 'No reference', passports: [] }
+      byKey.set(key, group)
+    }
+    group.passports.push(p)
+  }
+  return [...byKey.values()].sort((a, b) =>
+    a.key === 'none' ? 1 : b.key === 'none' ? -1 : a.name.localeCompare(b.name),
+  )
+})
+
+const tickedIn = (group: ReferenceGroup) =>
+  group.passports.filter((p) => selected.value.has(p.id)).length
+
+/** A reference's tick box: ticks all its passports, or unticks them when all are ticked. */
+function toggleGroup(group: ReferenceGroup) {
+  const all = tickedIn(group) === group.passports.length
+  const next = new Set(selected.value)
+  for (const p of group.passports) {
+    if (all) next.delete(p.id)
+    else next.add(p.id)
+  }
+  selected.value = next
+}
+
+/** The references the ticked passports come from: "Shamim Ahmed 2/2", hidden ones too. */
+const coverage = computed(() => {
+  const ticked = new Map<string, { name: string; ticked: number; of: number }>()
+  for (const p of known.value.values()) {
+    const key = referenceKey(p)
+    const row = ticked.get(key) ?? { name: p.reference?.name ?? 'No reference', ticked: 0, of: 0 }
+    row.of++
+    if (selected.value.has(p.id)) row.ticked++
+    ticked.set(key, row)
+  }
+  return [...ticked.values()]
+    .filter((row) => row.ticked > 0)
+    .sort((a, b) => a.name.localeCompare(b.name))
 })
 
 const allSelected = computed(
@@ -110,8 +155,14 @@ function toggle(id: number) {
   selected.value = next
 }
 
+/** Ticks (or unticks) every listed passport; ticks hidden by a search stay. */
 function toggleAll() {
-  selected.value = allSelected.value ? new Set() : new Set(passports.value.map((p) => p.id))
+  const next = new Set(selected.value)
+  for (const p of passports.value) {
+    if (allSelected.value) next.delete(p.id)
+    else next.add(p.id)
+  }
+  selected.value = next
 }
 
 const subtitle = (a: AgentSummary) => `${a.code} · RL ${a.rl_number}`
@@ -139,6 +190,7 @@ async function save() {
       toast.success(`${done.updated.length} passport(s) sent to the Operations Head for approval.`)
     emit('saved')
     selected.value = new Set()
+    known.value = new Map()
     load()
   } catch (error) {
     const status = errorStatus(error)
@@ -233,26 +285,16 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
 
       <div class="border-t border-stroke pt-4">
         <div class="flex flex-wrap items-end justify-between gap-3">
-          <div class="w-full sm:w-72" data-field="reference">
-            <SearchSelect
-              v-model="reference"
-              :fetch="fetchReferences"
-              label="Reference"
-              placeholder="All references"
-              hint="Choose one to assign all its passports"
-              clearable
-            />
-          </div>
           <div class="w-full sm:w-72">
             <label :for="searchId" class="block text-sm font-medium text-slate-700">
-              Passports without an agent
+              Search passports without an agent
             </label>
             <input
               :id="searchId"
               v-model="search"
               type="search"
               autocomplete="off"
-              placeholder="Name or passport number"
+              placeholder="Name, passport number or reference"
               :class="[inputClass, 'border-slate-300']"
               @input="debounced.run()"
             />
@@ -264,6 +306,17 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
             >
           </p>
         </div>
+        <p class="mt-2 text-xs text-muted">
+          Tick a reference to tick all its passports. Tick as many references as you need.
+        </p>
+        <p
+          v-if="coverage.length"
+          class="mt-2 rounded-lg bg-primary-50 px-3 py-2 text-sm text-primary-900"
+          data-bulk-coverage
+        >
+          <span class="font-semibold">Ticked from {{ coverage.length }} reference(s):</span>
+          {{ coverage.map((row) => `${row.name} ${row.ticked}/${row.of}`).join(' · ') }}
+        </p>
         <p v-if="errors.passport_ids" class="mt-2 text-sm text-red-700">
           {{ errors.passport_ids }}
         </p>
@@ -286,14 +339,38 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
                 </th>
                 <th scope="col" class="py-2 pr-3 font-semibold">No.</th>
                 <th scope="col" class="py-2 pr-3 font-semibold">Passport</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Reference</th>
                 <th scope="col" class="py-2 pr-3 font-semibold">Received</th>
                 <th scope="col" class="py-2 pr-3 font-semibold">Medical slip</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-stroke">
-              <tr v-for="p in passports" :key="p.id" :data-bulk-passport="p.id">
+            <tbody
+              v-for="group in groups"
+              :key="group.key"
+              class="divide-y divide-stroke border-t border-stroke"
+              :data-bulk-reference="group.key"
+            >
+              <tr class="bg-slate-50">
                 <td class="px-3 py-2">
+                  <input
+                    :id="`${searchId}-ref-${group.key}`"
+                    type="checkbox"
+                    :checked="tickedIn(group) === group.passports.length"
+                    :indeterminate="tickedIn(group) > 0 && tickedIn(group) < group.passports.length"
+                    data-bulk-reference-tick
+                    @change="toggleGroup(group)"
+                  />
+                </td>
+                <td colspan="4" class="py-2 pr-3">
+                  <label :for="`${searchId}-ref-${group.key}`" class="cursor-pointer">
+                    <span class="font-semibold text-ink">{{ group.name }}</span>
+                    <span class="text-muted">
+                      · {{ tickedIn(group) }}/{{ group.passports.length }} ticked</span
+                    >
+                  </label>
+                </td>
+              </tr>
+              <tr v-for="p in group.passports" :key="p.id" :data-bulk-passport="p.id">
+                <td class="px-3 py-2 pl-6">
                   <input
                     type="checkbox"
                     :checked="selected.has(p.id)"
@@ -308,7 +385,6 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
                     p.passport_number
                   }}</span>
                 </td>
-                <td class="py-2 pr-3">{{ p.reference?.name ?? '—' }}</td>
                 <td class="py-2 pr-3 whitespace-nowrap">
                   {{ toDisplayDate(p.passport_received_date) }}
                 </td>

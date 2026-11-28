@@ -5,6 +5,8 @@ import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import PassportListBody from '@/components/PassportListBody.vue'
 import PassportTable from '@/components/PassportTable.vue'
 import ReturnPassportDialog from '@/components/ReturnPassportDialog.vue'
+import SelectionActionBar from '@/components/SelectionActionBar.vue'
+import { useBulkReturn } from '@/composables/useBulkReturn'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import MedicalFitDialog from '@/components/MedicalFitDialog.vue'
 import MedicalRetestDialog from '@/components/MedicalRetestDialog.vue'
@@ -671,6 +673,18 @@ function afterReturn() {
   load()
   workflow.refresh()
 }
+
+/* Ticked passports, returned together (one receiver and date); another tab or search
+   starts with nothing ticked. */
+const bulkReturn = useBulkReturn(
+  () => list.value?.data,
+  () => [route.query.tab, JSON.stringify({ ...filters.value, page: undefined })],
+)
+
+function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
+  bulkReturn.done(result)
+  afterReturn()
+}
 </script>
 
 <template>
@@ -878,6 +892,21 @@ function afterReturn() {
           </div>
         </div>
 
+        <div v-if="bulkReturn.enabled.value" class="mt-4">
+          <SelectionActionBar
+            v-if="bulkReturn.selected.value.size > 0"
+            :count="bulkReturn.selected.value.size"
+            label="Return to owner"
+            danger
+            data-bulk-return
+            @run="bulkReturn.ask"
+            @clear="bulkReturn.selected.value = new Set()"
+          />
+          <p v-else class="text-xs text-muted" data-bulk-hint>
+            Tick passports to return them to their owners together.
+          </p>
+        </div>
+
         <div class="mt-5 border-t border-stroke pt-2">
           <PassportListBody
             :list="shownList"
@@ -897,6 +926,9 @@ function afterReturn() {
               show-entry-no
               :default-actions="false"
               sticky-actions
+              :selected="bulkReturn.enabled.value ? bulkReturn.selected.value : null"
+              :selectable="bulkReturn.selectable"
+              @update:selected="bulkReturn.selected.value = $event"
             >
               <!-- Pending: the medical date (entered in the medical slip modal) -->
               <template #cell="{ entry, column }">
@@ -1065,6 +1097,11 @@ function afterReturn() {
       v-model:open="returnOpen"
       :passport="returnTarget"
       @returned="afterReturn"
+    />
+    <ReturnPassportDialog
+      v-model:open="bulkReturn.open.value"
+      :passports="bulkReturn.passports.value"
+      @bulk-returned="afterReturnMany"
     />
   </div>
 </template>

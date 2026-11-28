@@ -12,20 +12,21 @@ vi.mock('@/api/agents', () => ({
   searchAgents: vi.fn(async () => []),
 }))
 vi.mock('@/api/passports', () => ({ listPassports: vi.fn() }))
-vi.mock('@/api/references', () => ({
-  searchReferences: vi.fn(async () => [{ id: 4, code: 'PT-0004', name: 'Shamim Ahmed' }]),
-}))
-
-const page = (ids: number[]): Paginated<PassportEntry> => ({
-  data: ids.map((id) => makePassport({ id, passport_number: `P${id}` })),
+const SHAMIM = { id: 4, type: 'person', type_label: 'Person', name: 'Shamim Ahmed' } as const
+const KARIM = { id: 9, type: 'person', type_label: 'Person', name: 'Karim Mia' } as const
+/** Passport id → its reference (null: none). */
+const page = (rows: [number, typeof SHAMIM | typeof KARIM | null][]): Paginated<PassportEntry> => ({
+  data: rows.map(([id, reference]) =>
+    makePassport({ id, passport_number: `P${id}`, reference: reference as never }),
+  ),
   links: { first: null, last: null, prev: null, next: null },
   meta: {
     current_page: 1,
     last_page: 1,
     per_page: 100,
-    total: ids.length,
+    total: rows.length,
     from: 1,
-    to: ids.length,
+    to: rows.length,
   },
 })
 
@@ -35,30 +36,97 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('BulkAssignAgentDialog: reference-wise', () => {
-  it('choosing a reference lists and ticks all of its passports without an agent', async () => {
-    vi.mocked(listPassports)
-      .mockResolvedValueOnce(page([1, 2, 3]))
-      .mockResolvedValue(page([1, 2]))
-    wrapper = mount(BulkAssignAgentDialog, { props: { open: false }, attachTo: document.body })
-    await wrapper.setProps({ open: true })
-    await flushPromises()
-    expect(document.body.textContent).toContain('0 ticked')
+const text = () => document.body.textContent ?? ''
+const referenceTick = (key: string) =>
+  document.body.querySelector<HTMLInputElement>(
+    `[data-bulk-reference="${key}"] [data-bulk-reference-tick]`,
+  )!
+async function click(el: HTMLInputElement) {
+  el.click()
+  await flushPromises()
+}
+async function openDialog() {
+  wrapper = mount(BulkAssignAgentDialog, { props: { open: false }, attachTo: document.body })
+  await wrapper.setProps({ open: true })
+  await flushPromises()
+}
 
-    const input = document.body.querySelector<HTMLInputElement>('[data-field="reference"] input')!
-    input.dispatchEvent(new Event('click'))
-    input.dispatchEvent(new Event('focus'))
-    await flushPromises()
-    const option = [...document.body.querySelectorAll('[role="option"]')].find((o) =>
-      o.textContent?.includes('Shamim Ahmed'),
-    )!
-    option.dispatchEvent(new Event('mousedown'))
-    await flushPromises()
-
-    expect(listPassports).toHaveBeenLastCalledWith(
-      expect.objectContaining({ reference_id: 4, agent_status: 'none', per_page: 300 }),
+describe('BulkAssignAgentDialog: by reference', () => {
+  it('lists every passport without an agent, grouped by reference (A to Z, none last)', async () => {
+    vi.mocked(listPassports).mockResolvedValue(
+      page([
+        [1, SHAMIM],
+        [2, null],
+        [3, KARIM],
+        [4, SHAMIM],
+      ]),
     )
-    expect(document.body.textContent).toContain('2 ticked')
+    await openDialog()
+
+    expect(listPassports).toHaveBeenCalledWith(
+      expect.objectContaining({ agent_status: 'none', per_page: 300 }),
+    )
+    const groups = [...document.body.querySelectorAll('[data-bulk-reference]')].map((g) =>
+      g.getAttribute('data-bulk-reference'),
+    )
+    expect(groups).toEqual(['9', '4', 'none'])
+    expect(text()).toContain('0 ticked')
+  })
+
+  it('ticks several references together, and shows which are covered', async () => {
+    vi.mocked(listPassports).mockResolvedValue(
+      page([
+        [1, SHAMIM],
+        [2, SHAMIM],
+        [3, KARIM],
+        [4, KARIM],
+        [5, KARIM],
+      ]),
+    )
+    await openDialog()
+
+    await click(referenceTick('4'))
+    expect(text()).toContain('2 ticked')
+    await click(referenceTick('9'))
+    expect(text()).toContain('5 ticked')
+    expect(document.body.querySelector('[data-bulk-coverage]')!.textContent).toContain(
+      'Karim Mia 3/3 · Shamim Ahmed 2/2',
+    )
+
+    // One passport unticked: its reference shows part-ticked.
+    await click(document.body.querySelector<HTMLInputElement>('[data-bulk-passport="3"] input')!)
+    expect(referenceTick('9').indeterminate).toBe(true)
+    expect(text()).toContain('Karim Mia 2/3')
+    // The reference's tick box ticks the rest, then unticks all of it.
+    await click(referenceTick('9'))
+    expect(text()).toContain('5 ticked')
+    await click(referenceTick('9'))
+    expect(text()).toContain('2 ticked')
     expect(bulkAssignAgent).not.toHaveBeenCalled()
+  })
+
+  it('keeps ticks when a search hides them', async () => {
+    vi.mocked(listPassports)
+      .mockResolvedValueOnce(
+        page([
+          [1, SHAMIM],
+          [3, KARIM],
+        ]),
+      )
+      .mockResolvedValue(page([[3, KARIM]]))
+    await openDialog()
+    await click(referenceTick('4'))
+
+    const search = document.body.querySelector<HTMLInputElement>('input[type="search"]')!
+    search.value = 'karim'
+    search.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r, 350))
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-bulk-reference="4"]')).toBeNull()
+    expect(text()).toContain('1 ticked')
+    expect(document.body.querySelector('[data-bulk-coverage]')!.textContent).toContain(
+      'Shamim Ahmed 1/1',
+    )
   })
 })

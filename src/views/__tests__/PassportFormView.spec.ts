@@ -749,6 +749,62 @@ describe('PassportFormView', () => {
       )
     })
 
+    it("shows each filled field's part of the scan under it, and the whole scan on View", async () => {
+      vi.mocked(readPassportScan).mockResolvedValue({
+        formatError: null,
+        fields: { passport_name: 'MD MURAD MIA', father_name: 'AMAN ULLAH BAPERY' },
+        unsure: [],
+        preview: 'data:image/jpeg;base64,PAGE',
+        crops: {
+          passport_name: 'data:image/jpeg;base64,NAME',
+          father_name: 'data:image/jpeg;base64,FATHER',
+          mother_name: 'data:image/jpeg;base64,MOTHER',
+        },
+      })
+      await mountForm()
+      await chooseScan(SCAN)
+
+      const crop = (key: string) => wrapper.find(`[data-field="${key}"] [data-scan-crop] img`)
+      expect(crop('passport_name').attributes('src')).toBe('data:image/jpeg;base64,NAME')
+      expect(crop('passport_name').attributes('alt')).toBe('Passport name on the passport scan')
+      expect(crop('father_name').attributes('src')).toBe('data:image/jpeg;base64,FATHER')
+      // Not filled from the scan: no cut-out.
+      expect(crop('mother_name').exists()).toBe(false)
+      expect(crop('passport_number').exists()).toBe(false)
+      // The rendered page is the thumbnail (a PDF has no other), full size on View.
+      expect(wrapper.get('img[data-scan-thumbnail]').attributes('src')).toBe(
+        'data:image/jpeg;base64,PAGE',
+      )
+      await wrapper.get('button[data-scan-view]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('dialog img[src="data:image/jpeg;base64,PAGE"]').exists()).toBe(true)
+
+      await wrapper.get('[data-scan-remove]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-scan-crop]').exists()).toBe(false)
+    })
+
+    it('removing the scan resets the fields it filled, not ones typed by hand', async () => {
+      vi.mocked(readPassportScan).mockResolvedValue({
+        formatError: null,
+        fields: { passport_name: 'MD MURAD MIA', passport_number: 'A22251786' },
+        unsure: ['passport_number'],
+      })
+      await mountForm()
+      await chooseScan(SCAN)
+      await field("Father's name (optional)").setValue('typed by hand')
+      expect(field('Passport name').element.value).toBe('MD MURAD MIA')
+
+      await wrapper.get('[data-scan-remove]').trigger('click')
+      await flushPromises()
+
+      expect(field('Passport name').element.value).toBe('')
+      expect(field('Passport number').element.value).toBe('')
+      expect(field('Passport number').classes()).not.toContain('border-amber-500')
+      expect(field("Father's name (optional)").element.value).toBe('TYPED BY HAND')
+      expect(wrapper.find('[data-scan-filled]').exists()).toBe(false)
+    })
+
     it('refuses an unclear (blurry) scan with its own message', async () => {
       vi.mocked(readPassportScan).mockResolvedValue({
         formatError: SCAN_UNCLEAR,
@@ -792,6 +848,16 @@ describe('PassportFormView', () => {
       await flushPromises()
       expect(wrapper.find('[data-scan-checking]').exists()).toBe(false)
       expect(wrapper.find('[data-scan-chosen]').exists()).toBe(true)
+    })
+
+    it('refuses a file that cannot be checked (e.g. a PDF that does not open)', async () => {
+      vi.mocked(readPassportScan).mockRejectedValue(new Error('Setting up fake worker failed'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await mountForm()
+      await chooseScan(SCAN)
+
+      expect(scanError().text()).toContain('This file could not be checked.')
+      expect(wrapper.find('[data-scan-chosen]').exists()).toBe(false)
     })
 
     it('keeps the file and asks to type when the reader cannot run (offline)', async () => {

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { reactive, ref, useId, watch } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
 import TextField from '@/components/staff/TextField.vue'
-import { returnPassport } from '@/api/passports'
+import { bulkReturnPassports, returnPassport } from '@/api/passports'
 import { useToast } from '@/composables/useToast'
 import { businessToday, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
-import type { PassportEntry } from '@/types/passport'
+import type { BulkReturnResult, PassportEntry } from '@/types/passport'
 
 /** The passport being returned: any list row with these fields will do. */
 export interface ReturnTarget {
@@ -20,10 +20,34 @@ export interface ReturnTarget {
  * Return a passport to its owner (the operations head, at any step). The reference is shown
  * read-only; the receiver's name, phone and the return date are required. Saves on its own
  * and emits `returned` with the updated passport.
+ *
+ * With `passports` (ticked in a list), returns them all at once with one receiver and date
+ * (e.g. a reference collecting its passports); the ones that cannot be returned are listed
+ * with the reason, and `bulkReturned` is emitted with the result.
  */
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ passport: ReturnTarget | null }>()
-const emit = defineEmits<{ returned: [passport: PassportEntry] }>()
+const props = withDefaults(
+  defineProps<{ passport?: ReturnTarget | null; passports?: ReturnTarget[] }>(),
+  { passport: null, passports: () => [] },
+)
+const emit = defineEmits<{
+  returned: [passport: PassportEntry]
+  bulkReturned: [result: BulkReturnResult]
+}>()
+
+/** Many passports (ticked in a list), else the single one. */
+const many = computed(() => props.passports.length > 0)
+/** "Shamim Ahmed (3), Karim Mia (1)": who the ticked passports belong to. */
+const referencesOf = computed(() => {
+  const counts = new Map<string, number>()
+  for (const p of props.passports) {
+    const name = p.reference?.name ?? 'No reference'
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts.entries()].map(([name, n]) => `${name} (${n})`).join(', ')
+})
+/** After a bulk return with some skipped: what was done and why the rest were not. */
+const result = ref<BulkReturnResult | null>(null)
 
 const toast = useToast()
 const remarksId = useId()
@@ -52,6 +76,7 @@ watch(open, (isOpen) => {
   })
   errors.value = {}
   error.value = null
+  result.value = null
 })
 
 function validate(): boolean {
@@ -67,20 +92,36 @@ function validate(): boolean {
 
 async function submit() {
   const passport = props.passport
-  if (!passport || !validate()) return
+  if ((!many.value && !passport) || !validate()) return
   busy.value = true
   error.value = null
+  const payload = {
+    return_date: form.return_date,
+    receiver_name: form.receiver_name.trim(),
+    receiver_phone: form.receiver_phone.trim(),
+    receiver_id_no: form.receiver_id_no.trim() || null,
+    remarks: form.remarks.trim() || null,
+  }
   try {
-    const updated = await returnPassport(passport.id, {
-      return_date: form.return_date,
-      receiver_name: form.receiver_name.trim(),
-      receiver_phone: form.receiver_phone.trim(),
-      receiver_id_no: form.receiver_id_no.trim() || null,
-      remarks: form.remarks.trim() || null,
-    })
+    if (many.value) {
+      const done = await bulkReturnPassports(
+        props.passports.map((p) => p.id),
+        payload,
+      )
+      if (done.updated.length)
+        toast.success(
+          `${done.updated.length} passport(s) returned to ${payload.receiver_name} on ${toDisplayDate(payload.return_date)}.`,
+        )
+      emit('bulkReturned', done)
+      // All done: close. Some skipped: stay open and say why.
+      if (done.skipped.length) result.value = done
+      else open.value = false
+      return
+    }
+    const updated = await returnPassport(passport!.id, payload)
     open.value = false
     toast.success(
-      `${passport.passport_number} returned to ${updated.returned?.receiver_name ?? form.receiver_name.trim()} on ${toDisplayDate(form.return_date)}.`,
+      `${passport!.passport_number} returned to ${updated.returned?.receiver_name ?? form.receiver_name.trim()} on ${toDisplayDate(form.return_date)}.`,
     )
     emit('returned', updated)
   } catch (e) {
@@ -101,7 +142,11 @@ const inputClass =
 </script>
 
 <template>
-  <BaseDialog v-model:open="open" title="Return passport" :busy="busy">
+  <BaseDialog
+    v-model:open="open"
+    :title="many ? `Return ${passports.length} passports` : 'Return passport'"
+    :busy="busy"
+  >
     <p
       v-if="error"
       role="alert"
@@ -109,18 +154,59 @@ const inputClass =
     >
       {{ error }}
     </p>
-    <form v-if="passport" class="space-y-4" novalidate @submit.prevent="submit">
-      <p class="text-sm text-slate-700">
-        <strong>{{ passport.passport_name }}</strong>
-        (<span class="font-mono">{{ passport.passport_number }}</span
-        >) leaves every working list. No step can be recorded on it until the return is undone.
+    <div
+      v-if="result"
+      class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm"
+      role="status"
+      data-bulk-return-result
+    >
+      <p class="font-semibold text-amber-900">
+        {{ result.updated.length }} returned · {{ result.skipped.length }} skipped
       </p>
-      <div data-field="reference">
-        <p class="block text-sm font-medium text-slate-700">Reference</p>
-        <p class="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800">
-          {{ passport.reference?.name ?? 'No reference' }}
-        </p>
+      <ul class="mt-1 list-disc space-y-0.5 pl-5 text-amber-900">
+        <li v-for="row in result.skipped" :key="row.id">
+          {{ row.passport_number ?? `#${row.id}` }}: {{ row.reason }}
+        </li>
+      </ul>
+      <div class="mt-3 flex justify-end">
+        <button type="button" class="btn btn-primary" @click="open = false">Done</button>
       </div>
+    </div>
+    <form v-else-if="many || passport" class="space-y-4" novalidate @submit.prevent="submit">
+      <template v-if="many">
+        <p class="text-sm text-slate-700">
+          These <strong>{{ passports.length }} passports</strong> leave every working list. No step
+          can be recorded on them until the return is undone. One receiver and date for all.
+        </p>
+        <div data-field="passports">
+          <p class="block text-sm font-medium text-slate-700">References</p>
+          <p class="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800">
+            {{ referencesOf }}
+          </p>
+          <ul
+            class="mt-2 max-h-28 overflow-y-auto rounded-lg border border-stroke px-3 py-2 text-sm"
+            data-return-passports
+          >
+            <li v-for="p in passports" :key="p.id">
+              {{ p.passport_name }}
+              <span class="font-mono text-xs text-slate-600">{{ p.passport_number }}</span>
+            </li>
+          </ul>
+        </div>
+      </template>
+      <template v-else-if="passport">
+        <p class="text-sm text-slate-700">
+          <strong>{{ passport.passport_name }}</strong>
+          (<span class="font-mono">{{ passport.passport_number }}</span
+          >) leaves every working list. No step can be recorded on it until the return is undone.
+        </p>
+        <div data-field="reference">
+          <p class="block text-sm font-medium text-slate-700">Reference</p>
+          <p class="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-800">
+            {{ passport.reference?.name ?? 'No reference' }}
+          </p>
+        </div>
+      </template>
       <TextField
         v-model="form.receiver_name"
         label="Receiver name *"
@@ -178,7 +264,9 @@ const inputClass =
           Cancel
         </button>
         <button type="submit" class="btn btn-primary" :disabled="busy" data-action="return">
-          {{ busy ? 'Returning…' : 'Return passport' }}
+          {{
+            busy ? 'Returning…' : many ? `Return ${passports.length} passports` : 'Return passport'
+          }}
         </button>
       </div>
     </form>

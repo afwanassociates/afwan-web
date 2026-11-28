@@ -9,6 +9,7 @@ import type {
   PassportOverview,
   PassportPayload,
   PassportReturnPayload,
+  BulkReturnResult,
   ReturnedPassport,
   ReturnedPassportFilters,
 } from '@/types/passport'
@@ -141,6 +142,29 @@ export async function returnPassport(
 /** Undoes the return: the passport goes back to the step it was at (the operations head). */
 export async function undoPassportReturn(id: number): Promise<PassportEntry> {
   const { data } = await api.delete<{ data: PassportEntry }>(`${BASE}/${id}/return`)
+  return data.data
+}
+
+/**
+ * Returns many passports to their owners at once (the operations head): one receiver and
+ * date for all. The ones that cannot be returned come back as skipped, with the reason.
+ */
+export async function bulkReturnPassports(
+  ids: number[],
+  payload: PassportReturnPayload,
+): Promise<BulkReturnResult> {
+  const { data } = await api.post<{ data: BulkReturnResult }>(`${BASE}/returns/bulk`, {
+    ...payload,
+    passport_ids: ids,
+  })
+  return data.data
+}
+
+/** Undoes the return of many passports at once: each back to the step it was at. */
+export async function bulkUndoPassportReturns(ids: number[]): Promise<BulkReturnResult> {
+  const { data } = await api.post<{ data: BulkReturnResult }>(`${BASE}/returns/bulk-undo`, {
+    passport_ids: ids,
+  })
   return data.data
 }
 

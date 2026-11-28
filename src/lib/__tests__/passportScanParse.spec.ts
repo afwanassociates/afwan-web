@@ -191,7 +191,13 @@ describe('passport name (given name + surname)', () => {
   })
 
   it('falls back to the page when the MRZ had no surname split', () => {
+    // Surname first, separator misread: the same letters, so the page's name is confirmed.
     expect(pickPassportName({ surname: 'MIAKMDKMUSHAROP', given: '' }, 'MD MUSHAROP MIA')).toEqual({
+      name: 'MD MUSHAROP MIA',
+      verified: true,
+    })
+    // Different letters: not confirmed.
+    expect(pickPassportName({ surname: 'MIAKMDKMUSHARIF', given: '' }, 'MD MUSHAROP MIA')).toEqual({
       name: 'MD MUSHAROP MIA',
       verified: false,
     })
@@ -306,5 +312,41 @@ describe('real scans', () => {
         'Permanent Address: MACHIMPUR, PAKUNDIA, KOLADIA - 2330, KISHOREGANJ\n\nEmergency Contact:\nName:  KOFIL UDDIN',
       ).permanentAddress,
     ).toBe('MACHIMPUR, PAKUNDIA, KOLADIA - 2330, KISHOREGANJ')
+  })
+})
+
+describe('real scans (2)', () => {
+  it('UTTOM KUMAR: the "<<" separator read as KK (over-sharpened A4 scan)', () => {
+    const mrz = parseMrzName('P<BGDKUMARKKUTTOMLKLC<CLLLLLLLLLLLLLLLLLLLLLKLK', 'BGD')
+    expect(pickPassportName(mrz, 'UTTOM KUMAR')).toEqual({ name: 'UTTOM KUMAR', verified: true })
+    expect(parseMrzLine2('A219902632BGD0309013M36040294660787815<<<<06', TODAY)).toMatchObject({
+      passportNumber: 'A21990263',
+      dateOfBirth: '2003-09-01',
+      expiryDate: '2036-04-02',
+    })
+  })
+  it('ANOWAR HOSSEN: an address that wraps without a comma', () => {
+    const page = parsePersonalPage(
+      "Name:                       MD ANOWAR HOSSEN\n\nFather's Name: JOYNAL ABEDIN\n\nMother's Name: ANOARA BEGUM\n\nSpouse's Name:\n\nPermanent Address: 36, SHAHSUJA ROAD, NARAYANGANJ SADAR, NARAYANGANJ\nSADAR - 1400, NARAYANGANJ\n\nEmergency Contact:\n\nName:                            ANOARA BEGUM\n",
+    )
+    expect(page.permanentAddress).toBe(
+      '36, SHAHSUJA ROAD, NARAYANGANJ SADAR, NARAYANGANJ SADAR - 1400, NARAYANGANJ',
+    )
+  })
+
+  it('reads a final J misread as "." or ".)" (NARAYANGAN.)', () => {
+    expect(
+      parsePersonalPage(
+        'Permanent Address: 36, SHAHSUJA ROAD, NARAYANGAN.) SADAR, NARAYANGAN.\nSADAR - 1400, NARAYANGANJ\n',
+      ).permanentAddress,
+    ).toBe('36, SHAHSUJA ROAD, NARAYANGANJ SADAR, NARAYANGANJ SADAR - 1400, NARAYANGANJ')
+  })
+
+  it('does not join a line after a blank line when the address did not end with a comma', () => {
+    expect(
+      parsePersonalPage(
+        'Permanent Address: NIJ KAKRA, GABTALI, KADAMTALI - 5821, BOGURA\n\nMD KARIM\n',
+      ).permanentAddress,
+    ).toBe('NIJ KAKRA, GABTALI, KADAMTALI - 5821, BOGURA')
   })
 })

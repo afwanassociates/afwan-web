@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PassportListView from '../PassportListView.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
-import { listPassports } from '@/api/passports'
+import { bulkReturnPassports, listPassports } from '@/api/passports'
 import { searchReferences } from '@/api/references'
 import { fetchAgentTabCounts } from '@/api/agents'
 import { useAuthStore } from '@/stores/auth'
@@ -13,7 +13,11 @@ import { WORKFLOW_CONFIG } from '@/test/workflowFixtures'
 import type { PassportEntry, PassportFilters } from '@/types/passport'
 import type { Role } from '@/types/auth'
 
-vi.mock('@/api/passports', () => ({ listPassports: vi.fn(), returnPassport: vi.fn() }))
+vi.mock('@/api/passports', () => ({
+  listPassports: vi.fn(),
+  returnPassport: vi.fn(),
+  bulkReturnPassports: vi.fn(),
+}))
 vi.mock('@/api/agents', () => ({
   assignAgent: vi.fn(),
   bulkAssignAgent: vi.fn(),
@@ -373,5 +377,39 @@ describe('Passport List ("Passport entered" only)', () => {
 
       expect(router.currentRoute.value.query).toEqual({ tab: 'approved', agent: '6' })
     })
+  })
+})
+
+describe('PassportListView: return many to their owners', () => {
+  const SECOND = makePassport({
+    id: 51,
+    passport_name: 'RAHIM MIA',
+    passport_number: 'NW5000002',
+    ...notStartedPassport(),
+    can: { update: true, record_medical: true, return: true, undo_return: false },
+  })
+
+  it('lets the operations head tick passports and return them together', async () => {
+    vi.mocked(listPassports).mockResolvedValue(page([ENTERED, SECOND]) as never)
+    vi.mocked(bulkReturnPassports).mockResolvedValue({ updated: [], skipped: [] })
+    await mountList('/passports', 'operation_head')
+
+    expect(wrapper.find('[data-bulk-return]').exists()).toBe(false)
+    await wrapper.get('[data-select-all]').setValue(true)
+    expect(wrapper.get('[data-bulk-return]').text()).toContain('2 ticked')
+
+    await wrapper.get('[data-bulk-return] [data-selection-run]').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.get('[data-return-passports]').text()
+    expect(dialog).toContain('NW5000001')
+    expect(dialog).toContain('NW5000002')
+  })
+
+  it('shows no tick boxes to data entry', async () => {
+    vi.mocked(listPassports).mockResolvedValue(page([ENTERED]) as never)
+    await mountList('/passports', 'data_entry')
+
+    expect(wrapper.find('[data-select-all]').exists()).toBe(false)
+    expect(wrapper.find('[data-bulk-hint]').exists()).toBe(false)
   })
 })

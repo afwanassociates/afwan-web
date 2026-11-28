@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from 'vue'
 import { SCAN_ACCEPT, formatFileSize, scanFileError } from '@/api/passportScan'
+import BaseDialog from '@/components/staff/BaseDialog.vue'
 
 /**
  * "Passport scan copy" file field for the passport form: one JPG, PNG or PDF up to 5 MB,
@@ -29,6 +30,11 @@ const props = withDefaults(
     checkingLabel?: string
     /** Replaces the default hint under the field. */
     hint?: string
+    /**
+     * The chosen file as an image (e.g. a PDF's first page, rendered while reading it):
+     * shown as the thumbnail, and full size on View.
+     */
+    preview?: string | null
   }>(),
   {
     required: false,
@@ -40,6 +46,7 @@ const props = withDefaults(
     check: undefined,
     checkingLabel: 'Checking the file…',
     hint: undefined,
+    preview: null,
   },
 )
 const emit = defineEmits<{ clearError: [] }>()
@@ -72,6 +79,10 @@ watch(
 onBeforeUnmount(() => {
   if (thumbnail.value) URL.revokeObjectURL(thumbnail.value)
 })
+/** What is shown: the rendered preview when there is one, else the image itself. */
+const shownImage = computed(() => props.preview ?? thumbnail.value)
+/** The full-size view of the scan. */
+const viewing = ref(false)
 
 function choose() {
   input.value?.click()
@@ -161,13 +172,20 @@ const button =
 
       <!-- A chosen file -->
       <div v-else-if="model" class="flex flex-wrap items-center gap-3" data-scan-chosen>
-        <img
-          v-if="thumbnail"
-          :src="thumbnail"
-          alt="Preview of the chosen scan"
-          class="h-16 w-16 rounded-lg border border-stroke object-cover"
-          data-scan-thumbnail
-        />
+        <button
+          v-if="shownImage"
+          type="button"
+          class="shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-primary-700"
+          data-scan-open
+          @click="viewing = true"
+        >
+          <img
+            :src="shownImage"
+            alt="Preview of the chosen scan (opens it full size)"
+            class="h-16 w-16 rounded-lg border border-stroke object-cover object-top"
+            data-scan-thumbnail
+          />
+        </button>
         <span
           v-else
           class="flex h-16 w-16 items-center justify-center rounded-lg bg-red-50 text-xs font-bold text-red-700"
@@ -180,6 +198,15 @@ const button =
           }}</span>
           <span class="text-xs text-muted" data-scan-size>{{ formatFileSize(model.size) }}</span>
         </span>
+        <button
+          v-if="shownImage"
+          type="button"
+          :class="[button, 'border border-slate-300 bg-white text-primary-800 hover:bg-primary-50']"
+          data-scan-view
+          @click="viewing = true"
+        >
+          View scan
+        </button>
         <button
           type="button"
           :class="[button, 'text-red-700 hover:bg-red-50']"
@@ -246,5 +273,11 @@ const button =
     <p v-if="shownError" :id="`${inputId}-error`" class="mt-1 text-sm text-red-700" data-scan-error>
       {{ shownError }}
     </p>
+
+    <BaseDialog v-if="shownImage" v-model:open="viewing" :title="model?.name ?? label" wide>
+      <div class="max-h-[75vh] overflow-auto rounded-lg border border-stroke bg-slate-50">
+        <img :src="shownImage" :alt="`The chosen scan: ${model?.name ?? ''}`" class="w-full" />
+      </div>
+    </BaseDialog>
   </div>
 </template>
