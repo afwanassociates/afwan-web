@@ -24,7 +24,8 @@ import { useToast } from '@/composables/useToast'
 import { toDisplayDate } from '@/lib/dates'
 import { useDebounce } from '@/composables/useDebounce'
 import { errorMessage, errorStatus, firstFieldError } from '@/lib/errors'
-import { PASSPORT_MANAGER_ROLES, canAccessArea } from '@/lib/roles'
+import { canAccessArea } from '@/lib/roles'
+import { can } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
 import type { MedicalCenterSummary, MedicalResult, MedicalStatus } from '@/types/medical'
@@ -205,8 +206,9 @@ function queryWith(changes: Partial<Filters>): LocationQuery {
   const next = { ...filters.value, page: 1, ...changes }
   const query: LocationQuery = { ...route.query }
   for (const key of OLD_KEYS) delete query[key]
+  // Page 1 is the default and stays out of the URL; any other 1 (an id) is a real choice.
   const set = (key: string, value: string | number | null) => {
-    if (!value || value === 1) delete query[key]
+    if (!value || (key === 'page' && value === 1)) delete query[key]
     else query[key] = String(value)
   }
   if (next.agent !== null) query.agent = String(next.agent)
@@ -441,8 +443,6 @@ function onTabKeydown(event: KeyboardEvent, index: number) {
 
 /* ---------- Pending: Fit / Unfit (the medical date is entered with the medical slip) ---------- */
 
-const NEEDS_DATE = 'Add the medical date first (⋯ → Edit slip)'
-
 const toast = useToast()
 const confirmOpen = ref(false)
 const confirmBusy = ref(false)
@@ -467,7 +467,7 @@ function onFitSaved() {
 
 /** The toast's Undo for a result just recorded: the operations head only. */
 function resultUndo(entry: PassportEntry | null) {
-  return entry && canUndo.value
+  return entry && can('medical.cancel_result')
     ? { duration: UNDO_MS, action: { label: 'Undo', run: () => cancelResult(entry) } }
     : undefined
 }
@@ -503,8 +503,12 @@ async function confirmCancel() {
   cancelOpen.value = false
 }
 
+/**
+ * Fit opens the two-step dialog (step 1 medical date and centre, saved on its own; step 2 the
+ * certificate dates). Unfit is a simple confirm: without a medical date the API records it for
+ * today.
+ */
 function askResult(entry: PassportEntry, result: MedicalResult) {
-  if (!entry.medical_date) return
   if (result === 'fit') {
     fitPassport.value = entry
     fitOpen.value = true
@@ -551,8 +555,8 @@ async function confirmResult() {
 const ONLINE: { value: EntryMode; label: string } = { value: 'online', label: 'Online' }
 /** How long the "Undo" toast stays. */
 const UNDO_MS = 6000
-/** Undo (clearing the Online mark) is for the operations head only; the API refuses others. */
-const canUndo = computed(() => !!auth.user && PASSPORT_MANAGER_ROLES.includes(auth.user.role))
+/** Undo the Online mark (Settings → Permissions: Undo a step); the API refuses others. */
+const canUndo = computed(() => can('steps.undo'))
 
 /** Passports with a mark request running (no double clicks). */
 const marking = ref(new Set<number>())
@@ -622,7 +626,7 @@ async function undoMark(entry: PassportEntry) {
 /** Tabs whose passports have a result to re-test (Fit / Expiring soon go on to Online). */
 const RETEST_TABS: TabKey[] = ['unfit', 'expired']
 const canRetest = (entry: PassportEntry) =>
-  canUndo.value && RETEST_TABS.includes(tab.value.key) && !!entry.current_medical
+  can('medical.retest') && RETEST_TABS.includes(tab.value.key) && !!entry.current_medical
 
 const retestOpen = ref(false)
 const retestPassport = ref<PassportEntry | null>(null)
@@ -930,7 +934,7 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
               :selectable="bulkReturn.selectable"
               @update:selected="bulkReturn.selected.value = $event"
             >
-              <!-- Pending: the medical date (entered in the medical slip modal) -->
+              <!-- Pending: the medical date (entered in step 1 of Mark as FIT) -->
               <template #cell="{ entry, column }">
                 <span
                   v-if="column === 'medical_date'"
@@ -945,7 +949,6 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
                   <span
                     v-for="result in ['fit', 'unfit'] as const"
                     :key="result"
-                    :title="entry.medical_date ? undefined : NEEDS_DATE"
                     class="inline-flex"
                   >
                     <button
@@ -953,13 +956,13 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
                       type="button"
                       :class="[
                         actionClass,
+                        // Fit and Unfit side by side at the same width.
+                        'min-w-16 text-center',
                         result === 'fit'
                           ? 'bg-green-700 text-white hover:bg-green-800'
                           : 'bg-red-700 text-white hover:bg-red-800',
                         'disabled:cursor-not-allowed disabled:opacity-40',
                       ]"
-                      :disabled="!entry.medical_date"
-                      :aria-describedby="entry.medical_date ? undefined : `needs-date-${entry.id}`"
                       :data-result="result"
                       @click="askResult(entry, result)"
                     >
@@ -967,12 +970,9 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
                       }}<span class="sr-only"> {{ entry.passport_number }}</span>
                     </button>
                   </span>
-                  <span v-if="!entry.medical_date" :id="`needs-date-${entry.id}`" class="sr-only">
-                    {{ NEEDS_DATE }}
-                  </span>
                 </template>
                 <!-- Fit / Expiring soon: the only action is the Online mark. -->
-                <template v-else-if="showMarks && canAct">
+                <template v-else-if="showMarks && canAct && can('steps.mark_online')">
                   <button
                     type="button"
                     :class="[
@@ -1009,14 +1009,14 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
                 <!-- More actions: Edit slip (Pending) and Return to owner -->
                 <RowMenu
                   v-if="
-                    (tab.key === 'pending' && canAct) ||
+                    (tab.key === 'pending' && canAct && can('medical.slip')) ||
                     entry.can.return ||
                     entry.can.cancel_medical_result
                   "
                   :label="`More actions for ${entry.passport_number}`"
                 >
                   <button
-                    v-if="tab.key === 'pending' && canAct"
+                    v-if="tab.key === 'pending' && canAct && can('medical.slip')"
                     type="button"
                     role="menuitem"
                     class="block w-full px-4 py-2 text-left text-sm font-semibold hover:bg-slate-50 text-primary-800"
@@ -1053,7 +1053,12 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
       </div>
     </section>
 
-    <MedicalFitDialog v-model:open="fitOpen" :passport="fitPassport" @saved="onFitSaved" />
+    <MedicalFitDialog
+      v-model:open="fitOpen"
+      :passport="fitPassport"
+      @saved="onFitSaved"
+      @details-saved="load"
+    />
 
     <MedicalRetestDialog
       v-model:open="retestOpen"

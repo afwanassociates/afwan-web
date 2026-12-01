@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 import ExpensesView from '../ExpensesView.vue'
 import { downloadExpensesCsv, fetchOwnerLoanBillCopy, listExpenses } from '@/api/accounts'
-import { httpError } from '@/test/helpers'
+import { httpError, makeUser } from '@/test/helpers'
 import type { Expense, ExpenseTotals } from '@/types/accounts'
 import type { Paginated } from '@/types/auth'
 
@@ -77,6 +79,8 @@ async function mountView(path = '/') {
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
+  useAuthStore().user = makeUser({ role: 'accounts_head' })
   vi.mocked(listExpenses).mockResolvedValue(PAGE)
 })
 

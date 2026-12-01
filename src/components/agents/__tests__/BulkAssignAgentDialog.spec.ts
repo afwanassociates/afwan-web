@@ -71,6 +71,9 @@ describe('BulkAssignAgentDialog: by reference', () => {
     )
     expect(groups).toEqual(['9', '4', 'none'])
     expect(text()).toContain('0 ticked')
+    // No remark, and no help text under the search.
+    expect(text()).not.toContain('Remark')
+    expect(text()).not.toContain('ticks are kept')
   })
 
   it('ticks several references together, and shows which are covered', async () => {
@@ -128,5 +131,79 @@ describe('BulkAssignAgentDialog: by reference', () => {
     expect(document.body.querySelector('[data-bulk-coverage]')!.textContent).toContain(
       'Shamim Ahmed 1/1',
     )
+    // The hidden tick is still listed under "Ticked passports".
+    expect(document.body.querySelector('[data-bulk-ticked-passport="1"]')).not.toBeNull()
+  })
+
+  it('search, Enter ticks the only match and clears the search; again for the next one', async () => {
+    const all = page([
+      [1, SHAMIM],
+      [2, SHAMIM],
+      [3, SHAMIM],
+    ])
+    vi.mocked(listPassports).mockImplementation(async (f) =>
+      f.q === 'P1' ? page([[1, SHAMIM]]) : f.q === 'P3' ? page([[3, SHAMIM]]) : all,
+    )
+    await openDialog()
+    const search = document.body.querySelector<HTMLInputElement>('[data-bulk-search]')!
+
+    for (const q of ['P1', 'P3']) {
+      search.value = q
+      search.dispatchEvent(new Event('input'))
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      await flushPromises()
+      expect(search.value).toBe('')
+    }
+
+    expect(text()).toContain('2 ticked')
+    const ticked = [...document.body.querySelectorAll('[data-bulk-ticked-passport]')].map((li) =>
+      li.getAttribute('data-bulk-ticked-passport'),
+    )
+    expect(ticked).toEqual(['1', '3'])
+    expect(bulkAssignAgent).not.toHaveBeenCalled()
+  })
+
+  it('Enter does not tick when the search finds more than one', async () => {
+    vi.mocked(listPassports).mockResolvedValue(
+      page([
+        [1, SHAMIM],
+        [2, SHAMIM],
+      ]),
+    )
+    await openDialog()
+    const search = document.body.querySelector<HTMLInputElement>('[data-bulk-search]')!
+    search.value = 'shamim'
+    search.dispatchEvent(new Event('input'))
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flushPromises()
+
+    expect(text()).toContain('0 ticked')
+    expect(search.value).toBe('shamim')
+  })
+
+  it('✕ unticks one passport and Clear all unticks every one', async () => {
+    vi.mocked(listPassports).mockResolvedValue(
+      page([
+        [1, SHAMIM],
+        [2, SHAMIM],
+        [3, KARIM],
+      ]),
+    )
+    await openDialog()
+    await click(referenceTick('4'))
+    await click(referenceTick('9'))
+    expect(text()).toContain('3 ticked')
+
+    document.body
+      .querySelector<HTMLButtonElement>('[data-bulk-ticked-passport="2"] button')!
+      .click()
+    await flushPromises()
+    expect(text()).toContain('2 ticked')
+    expect(document.body.querySelector('[data-bulk-ticked-passport="2"]')).toBeNull()
+
+    document.body.querySelector<HTMLButtonElement>('[data-bulk-clear]')!.click()
+    await flushPromises()
+    expect(text()).toContain('0 ticked')
+    expect(document.body.querySelector('[data-bulk-ticked]')).toBeNull()
   })
 })

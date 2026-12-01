@@ -38,7 +38,8 @@ export interface RecruitmentAgentPayload {
 /** none: no agent · pending: waiting for the operations head · returned: sent back for correction · approved */
 export type AgentStatus = 'none' | 'pending' | 'returned' | 'approved'
 
-export type AssignmentStatus = 'pending' | 'approved' | 'returned'
+/** removed: an approved agent whose undo the Operations Head approved (back to Waiting for Agent). */
+export type AssignmentStatus = 'pending' | 'approved' | 'returned' | 'removed'
 
 /** After a change of agent: does the passport still count for the old agent? */
 export type CountDecision = 'waiting' | 'yes' | 'no'
@@ -80,6 +81,13 @@ export interface AgentAssignment {
   approved_at: string | null
   approval_undone_by?: Person | null
   approval_undone_at?: string | null
+  /** Data entry asked to undo this approved agent (waiting for the Operations Head). */
+  undo_requested_by?: Person | null
+  undo_requested_at?: string | null
+  undo_reason?: string | null
+  /** The Operations Head approved the undo (status removed). */
+  removed_by?: Person | null
+  removed_at?: string | null
   returned_by?: Person | null
   returned_at: string | null
   return_reason: string | null
@@ -107,7 +115,7 @@ export interface AgentAssignment {
     remark: string | null
     agent: AgentSummary | null
   } | null
-  can: { approve: boolean }
+  can: { approve: boolean; decide_undo?: boolean }
   created_at: string
 }
 

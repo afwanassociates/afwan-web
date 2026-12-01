@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, onMounted, ref, shallowRef, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -375,6 +376,7 @@ const actionClass =
                     <td class="py-3 text-right whitespace-nowrap">
                       <template v-if="available(l) > 0">
                         <button
+                          v-if="can('accounts.prepare')"
                           type="button"
                           :class="[actionClass, 'text-primary-800']"
                           data-add-bill

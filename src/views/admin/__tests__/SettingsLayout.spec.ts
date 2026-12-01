@@ -6,8 +6,8 @@ import SettingsLayout from '../SettingsLayout.vue'
 import SettingsIndexView from '../SettingsIndexView.vue'
 import { SETTINGS_PAGES, settingsPagesFor } from '@/lib/settingsPages'
 
-/** The pages an admin may open (Danger zone is for the super admin only). */
-const ADMIN_PAGES = settingsPagesFor('admin')
+/** Settings is the super admin's alone: every page. */
+const ADMIN_PAGES = settingsPagesFor('super_admin')
 import { useAuthStore } from '@/stores/auth'
 import { makeUser } from '@/test/helpers'
 
@@ -16,7 +16,7 @@ let wrapper: VueWrapper
 async function mountSettings() {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useAuthStore().user = makeUser({ role: 'admin' })
+  useAuthStore().user = makeUser({ role: 'super_admin' })
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -47,7 +47,9 @@ describe('Settings section', () => {
 
     const tabs = wrapper.findAll('nav[aria-label="Settings sections"] a').map((a) => a.text())
     expect(tabs).toEqual(['Overview', ...ADMIN_PAGES.map((p) => p.label)])
-    expect(tabs).not.toContain('Danger zone')
+    expect(tabs).toContain('Danger zone')
+    // Overview, then Permissions.
+    expect(tabs.slice(0, 2)).toEqual(['Overview', 'Permissions'])
   })
 
   it('lists every settings page as a card on the overview', async () => {

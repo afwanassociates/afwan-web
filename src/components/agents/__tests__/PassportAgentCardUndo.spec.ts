@@ -63,3 +63,32 @@ describe('PassportAgentCard: Undo approval (Operations Head)', () => {
     expect(wrapper.find('[data-undo-agent-approval]').exists()).toBe(false)
   })
 })
+
+describe('PassportAgentCard: no single Assign agent', () => {
+  it.each(['none', 'returned'] as const)(
+    'has no Assign / Correct button when the agent is %s (assigned in bulk)',
+    async (status) => {
+      const passport = makePassport({
+        agent_status: status,
+        recruitment_agent: null,
+        can: { assign_agent: true },
+      } as Partial<PassportEntry>)
+      wrapper = mount(PassportAgentCard, { props: { passport }, attachTo: document.body })
+      await flushPromises()
+
+      expect(wrapper.find('[data-assign-agent]').exists()).toBe(false)
+    },
+  )
+
+  it('keeps Change agent for an approved agent', async () => {
+    const passport = makePassport({
+      agent_status: 'approved',
+      recruitment_agent: AGENT,
+      can: { assign_agent: true },
+    } as Partial<PassportEntry>)
+    wrapper = mount(PassportAgentCard, { props: { passport }, attachTo: document.body })
+    await flushPromises()
+
+    expect(wrapper.get('[data-assign-agent]').text()).toBe('Change agent')
+  })
+})

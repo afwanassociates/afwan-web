@@ -43,3 +43,15 @@ export async function updateUser(id: number, changes: UserChanges): Promise<User
 export async function resetUserPassword(id: number, password: string): Promise<void> {
   await api.post(`/api/admin/users/${id}/reset-password`, { password })
 }
+
+/**
+ * The signed-in user changes their own password (not the super admin). This session stays
+ * signed in; the user's other sessions are signed out.
+ */
+export async function changeOwnPassword(payload: {
+  current_password: string
+  password: string
+  password_confirmation: string
+}): Promise<void> {
+  await api.put('/api/user/password', payload)
+}

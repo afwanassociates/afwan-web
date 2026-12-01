@@ -21,12 +21,22 @@ export interface SettingsPage {
   label: string
   /** One sentence for the Overview card */
   description: string
-  /** Who may open it (defaults to admin and super_admin). */
+  /** Who may open it (the super admin). */
   roles: readonly Role[]
   component: () => Promise<RouteComponent>
 }
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
+  {
+    // Super admin only: the API refuses everyone else as well.
+    name: 'settings-permissions',
+    path: 'permissions',
+    label: 'Permissions',
+    description:
+      'Choose which role may open which page and use which action: reports, agent pages, Manage, passport and accounts actions, and CSV exports.',
+    roles: ['super_admin'],
+    component: () => import('@/views/admin/PermissionsSettingsView.vue'),
+  },
   {
     name: 'settings-countries',
     path: 'countries',

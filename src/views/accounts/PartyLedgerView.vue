@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -255,6 +256,7 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
         </div>
         <div class="flex flex-wrap gap-2 print:hidden">
           <button
+            v-if="can('accounts.prepare')"
             type="button"
             class="btn btn-accent text-sm"
             data-add="receivable"

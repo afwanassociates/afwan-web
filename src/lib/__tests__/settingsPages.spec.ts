@@ -25,15 +25,12 @@ describe('SETTINGS_PAGES registry', () => {
     expect(new Set(SETTINGS_PAGES.map((p) => p.path)).size).toBe(SETTINGS_PAGES.length)
   })
 
-  it('gives super admins every page, admins all but Date rules and the Danger zone, and other roles none', () => {
-    const superAdminOnly = ['settings-date-rules', 'settings-danger-zone']
+  it('gives the super admin every page and every other role (the admin too) none', () => {
     expect(settingsPagesFor('super_admin')).toHaveLength(SETTINGS_PAGES.length)
-    expect(settingsPagesFor('admin').map((p) => p.name)).toEqual(
-      SETTINGS_PAGES.map((p) => p.name).filter((name) => !superAdminOnly.includes(name)),
-    )
+    expect(settingsPagesFor('admin')).toEqual([])
     expect(settingsPagesFor('accounts_head')).toEqual([])
     expect(settingsPagesFor('data_entry')).toEqual([])
     expect(settingsPagesFor('accounts')).toEqual([])
-    expect([...SETTINGS_SECTION_ROLES].sort()).toEqual(['admin', 'super_admin'])
+    expect([...SETTINGS_SECTION_ROLES]).toEqual(['super_admin'])
   })
 })

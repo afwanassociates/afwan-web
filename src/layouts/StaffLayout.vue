@@ -3,33 +3,23 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppToast from '@/components/AppToast.vue'
 import { useAuthStore } from '@/stores/auth'
-import {
-  ACCOUNTS_ROLES,
-  APPROVALS_ROLES,
-  PAYMENT_REPORT_ROLES,
-  PRICE_SETTER_ROLES,
-} from '@/lib/accounts'
+import { ACCOUNTS_ROLES, APPROVALS_ROLES } from '@/lib/accounts'
 import { REPORT_ROLES, activePassportCount } from '@/lib/companyReport'
 import {
   PASSPORT_MANAGER_ROLES,
-  APPROVER_ROLES,
   USER_MANAGER_ROLES,
   canAccessArea,
   homeRouteFor,
 } from '@/lib/roles'
 import { useApprovalBadge } from '@/composables/useApprovalBadge'
 import { useAgentBadges } from '@/composables/useAgentBadges'
-import {
-  AGENT_DECIDER_ROLES,
-  AGENT_MANAGER_ROLES,
-  AGENT_PAYMENT_ROLES,
-  AGENT_REPORT_ROLES,
-} from '@/lib/agents'
 import { fetchReportSummary } from '@/api/reports'
 import { settingsPagesFor } from '@/lib/settingsPages'
 import { isRecordStep, stepPendingCount } from '@/lib/workflow'
 import { useWorkflowStore } from '@/stores/workflow'
 import { pageHeading } from '@/composables/usePageHeading'
+import { canOpenPage, type PermissionKey } from '@/lib/permissions'
+import ChangePasswordDialog from '@/components/staff/ChangePasswordDialog.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -83,7 +73,7 @@ const agentBadges = useAgentBadges()
 watch(
   () => [auth.user?.role, route.fullPath] as const,
   ([role]) => {
-    if (role && (AGENT_MANAGER_ROLES.includes(role) || AGENT_DECIDER_ROLES.includes(role)))
+    if (role && (canOpenPage(role, 'agents.approvals') || canOpenPage(role, 'agents.changes')))
       agentBadges.refresh()
   },
   { immediate: true },
@@ -117,31 +107,35 @@ const navItems = computed(() => {
   const role = auth.user?.role
   if (!role) return []
   const items: NavItem[] = [{ name: homeRouteFor(role).name, label: 'Dashboard' }]
-  // Payment report, right after Dashboard: the accounts head and the super admin.
-  if (PAYMENT_REPORT_ROLES.includes(role)) {
+  // The pages set on Settings → Permissions follow the user's own permissions.
+  const can = (key: PermissionKey) => canOpenPage(role, key)
+  // Payment report, right after Dashboard: the accounts head and the super admin by default.
+  if (can('report.payment')) {
     items.push({ name: 'payment-report', label: 'Payment Report', section: '/payment-report' })
   }
-  // The company-wise and reference-wise reports, right under Dashboard for every role.
-  const canSeeReports = (REPORT_ROLES as readonly string[]).includes(role)
-  if (canSeeReports) {
-    items.push({ name: 'companies', label: 'Company Report', section: '/reports/companies' })
-    items.push({
+  // The Reports dropdown, right under Dashboard: the company-wise and reference-wise reports
+  // (every role that sees reports) and the recruitment agent report (both heads and data entry).
+  const reports: NavItem[] = []
+  if (can('report.companies'))
+    reports.push({ name: 'companies', label: 'Company Report', section: '/reports/companies' })
+  if (can('report.references'))
+    reports.push({
       name: 'reference-report',
       label: 'Reference Report',
       section: '/reports/references',
     })
-  }
-  // The recruitment agent report (passport counts), right after the reference report: both heads and data entry.
-  if (AGENT_REPORT_ROLES.includes(role))
-    items.push({ name: 'agent-report', label: 'Recruitment Agent Report' })
+  if (can('report.agents'))
+    reports.push({ name: 'agent-report', label: 'Recruitment Agent Report' })
+  if (reports.length > 0) items.push({ name: 'reports', label: 'Reports', children: reports })
   // All Passports is read-only, so accounts see it too (without the data-entry screens).
-  if (canSeeReports) {
+  if (can('report.all_passports'))
     items.push({
       name: 'all-passports',
       label: 'All Passports',
       badge:
         totalCount.value === null ? undefined : { count: totalCount.value, label: 'passports' },
     })
+  if (can('report.returned_passports'))
     items.push({
       name: 'returned-passports',
       label: 'Returned Passports',
@@ -150,30 +144,33 @@ const navItems = computed(() => {
           ? undefined
           : { count: returnedCount.value, label: 'returned' },
     })
-  }
+  // The passport flow: each page set on Settings → Permissions (the passport team by default).
   if (canAccessArea(role, 'data_entry')) {
-    items.push({ name: 'passport-new', label: 'Add Passport' })
+    if (can('flow.add_passport')) items.push({ name: 'passport-new', label: 'Add Passport' })
     const step2 = workflow.summary?.step2
     // Passports entered with no medical slip yet: the rows of the Passport Entry List.
-    items.push({
-      name: 'passports',
-      label: 'Passport Entry List',
-      badge:
-        step2?.not_started === undefined
-          ? undefined
-          : { count: step2.not_started, label: 'waiting for a medical slip' },
-    })
-    items.push({
-      name: 'medical',
-      label: 'Medical',
-      badge: step2 ? { count: step2.pending, label: 'pending' } : undefined,
-    })
+    if (can('flow.entry_list'))
+      items.push({
+        name: 'passports',
+        label: 'Passport Entry List',
+        badge:
+          step2?.not_started === undefined
+            ? undefined
+            : { count: step2.not_started, label: 'waiting for a medical slip' },
+      })
+    if (can('flow.medical'))
+      items.push({
+        name: 'medical',
+        label: 'Medical',
+        badge: step2 ? { count: step2.pending, label: 'pending' } : undefined,
+      })
     // One item per recorded step (Calling, Visa, BMET, Flight, …) in workflow order, right
     // after Medical and just like it: label from the config, the Pending count as its badge.
     const steps = [...(workflow.config?.steps ?? [])]
       .filter((s) => s.enabled && isRecordStep(s))
       .sort((a, b) => a.order - b.order)
     for (const s of steps) {
+      if (!can(`flow.step.${s.key}`)) continue
       // The step page's Pending tab count, the same number as the tab and the step bar.
       const pending = stepPendingCount(workflow.summary, s.key)
       items.push({
@@ -189,52 +186,62 @@ const navItems = computed(() => {
   // with the entries waiting; the accounts team sees "My entries" with their own entries
   // returned for correction.
   if (ACCOUNTS_ROLES.includes(role)) {
-    items.push({ name: 'accounts-parties', label: 'Party / Owner', section: '/accounts/parties' })
-    // Passport prices (standard and party rates): the accounts head only.
-    if (PRICE_SETTER_ROLES.includes(role))
+    if (can('accounts.parties'))
+      items.push({ name: 'accounts-parties', label: 'Party / Owner', section: '/accounts/parties' })
+    // Passport prices (standard and party rates): the accounts head by default.
+    if (can('accounts.party_rates'))
       items.push({ name: 'accounts-party-rates', label: 'Party Rates' })
-    items.push({ name: 'accounts-cash-book', label: 'Cash Management', section: '/accounts/cash' })
-    items.push({ name: 'accounts-owner-loans', label: 'Owner loans' })
-    if (AGENT_PAYMENT_ROLES.includes(role))
+    if (can('accounts.cash'))
+      items.push({
+        name: 'accounts-cash-book',
+        label: 'Cash Management',
+        section: '/accounts/cash',
+      })
+    if (can('accounts.owner_loans'))
+      items.push({ name: 'accounts-owner-loans', label: 'Owner loans' })
+    if (can('accounts.agent_payments'))
       items.push({
         name: 'accounts-agent-payments',
         label: 'Recruitment Agent Payments',
         section: '/accounts/agents',
       })
   }
-  if (APPROVALS_ROLES.includes(role)) {
+  if (APPROVALS_ROLES.includes(role) && can('accounts.approvals')) {
     items.push({
       name: 'accounts-approvals',
-      label: APPROVER_ROLES.includes(role) ? 'Approvals' : 'My entries',
+      label: can('accounts.approve') ? 'Approvals' : 'My entries',
       badge:
         approvals.count.value === null
           ? undefined
           : {
               count: approvals.count.value,
-              label: APPROVER_ROLES.includes(role) ? 'waiting for approval' : 'returned to you',
+              label: can('accounts.approve') ? 'waiting for approval' : 'returned to you',
             },
     })
   }
-  // recruitment agents: the list and Agent Approvals (the operations head), right above Users.
-  if (AGENT_MANAGER_ROLES.includes(role)) {
-    items.push({ name: 'recruitment-agents', label: 'Recruitment Agents' })
+  // Recruitment Agent Approvals (the operations head by default), right above Users.
+  if (can('agents.approvals')) {
     items.push({
       name: 'agent-approvals',
       label: 'Recruitment Agent Approvals',
       badge:
         agentBadges.approvals.value === null
           ? undefined
-          : { count: agentBadges.approvals.value, label: 'waiting for approval' },
+          : {
+              // Agent assignments and undo requests together.
+              count: agentBadges.approvals.value + (agentBadges.undoRequests.value ?? 0),
+              label: 'waiting for approval',
+            },
     })
   }
   // Users: for every role that manages another (admins, and the accounts head for accounts users).
-  // The operations head has it last, under the Master Data dropdown.
+  // The operations head has it under the Manage dropdown.
   const canManageUsers = USER_MANAGER_ROLES.includes(role)
   if (canManageUsers && !PASSPORT_MANAGER_ROLES.includes(role))
     items.push({ name: 'staff-users', label: 'Users' })
   // Agent Changes (the accounts head). Companies, References and Medical Centers management
   // (create / edit / deactivate / delete an unused one): the operations head only.
-  if (AGENT_DECIDER_ROLES.includes(role))
+  if (can('agents.changes'))
     items.push({
       name: 'agent-changes',
       label: 'Recruitment Agent Changes',
@@ -243,18 +250,17 @@ const navItems = computed(() => {
           ? undefined
           : { count: agentBadges.changes.value, label: 'waiting for you' },
     })
-  if (PASSPORT_MANAGER_ROLES.includes(role)) {
-    items.push({
-      name: 'master-data',
-      label: 'Master Data',
-      children: [
-        { name: 'admin-companies', label: 'Companies' },
-        { name: 'admin-references', label: 'References' },
-        { name: 'admin-medical-centers', label: 'Medical Centers' },
-      ],
-    })
-    if (canManageUsers) items.push({ name: 'staff-users', label: 'Users' })
-  }
+  // Manage: the lists everything else uses and the agents (each set on Settings → Permissions;
+  // the operations head by default), and the operations head's users.
+  const manage: NavItem[] = []
+  if (can('manage.companies')) manage.push({ name: 'admin-companies', label: 'Companies' })
+  if (can('manage.references')) manage.push({ name: 'admin-references', label: 'References' })
+  if (can('manage.medical_centers'))
+    manage.push({ name: 'admin-medical-centers', label: 'Medical Centers' })
+  if (can('agents.list')) manage.push({ name: 'recruitment-agents', label: 'Recruitment Agents' })
+  if (canManageUsers && PASSPORT_MANAGER_ROLES.includes(role))
+    manage.push({ name: 'staff-users', label: 'Users' })
+  if (manage.length > 0) items.push({ name: 'manage', label: 'Manage', children: manage })
   if (settingsPagesFor(role).length > 0) {
     items.push({ name: 'settings', label: 'Settings', section: '/admin/settings' })
   }
@@ -288,8 +294,46 @@ function isActive(item: NavItem): boolean {
 
 watch(
   () => route.fullPath,
-  () => (menuOpen.value = false),
+  () => {
+    menuOpen.value = false
+    profileOpen.value = false
+  },
 )
+
+const passwordOpen = ref(false)
+
+/* ---------- The profile dropdown (Change password, Logout) ---------- */
+
+const profileOpen = ref(false)
+const profileRoot = ref<HTMLElement | null>(null)
+/** "Operations Head" → "OH": the round badge on the profile button. */
+const initials = computed(() =>
+  (auth.user?.name ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]!.toUpperCase())
+    .join(''),
+)
+
+/** Close when focus leaves the dropdown (a click or Tab elsewhere). */
+function onProfileFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (!next || !profileRoot.value?.contains(next)) profileOpen.value = false
+}
+
+/** Close on a click outside it (Safari does not focus buttons on click, so focusout alone is not enough). */
+function onDocumentPointerDown(event: PointerEvent) {
+  if (profileOpen.value && !profileRoot.value?.contains(event.target as Node))
+    profileOpen.value = false
+}
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown))
+
+function openChangePassword() {
+  profileOpen.value = false
+  passwordOpen.value = true
+}
 
 async function logout() {
   isLoggingOut.value = true
@@ -445,14 +489,82 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
           </p>
         </div>
 
-        <div v-if="auth.user" class="ml-auto min-w-0 shrink-0 text-right">
-          <p class="truncate text-sm font-semibold text-primary-900">{{ auth.user.name }}</p>
-          <p class="truncate text-xs text-slate-600">{{ auth.user.role_label }}</p>
+        <!-- Profile dropdown: Change password (every role but the super admin) and Logout -->
+        <div
+          v-if="auth.user"
+          ref="profileRoot"
+          class="relative ml-auto shrink-0"
+          data-profile
+          @focusout="onProfileFocusOut"
+          @keydown.esc="profileOpen = false"
+        >
+          <button
+            type="button"
+            class="flex max-w-[16rem] items-center gap-3 rounded-full py-1 pr-2 pl-1 text-left hover:bg-primary-50"
+            :aria-expanded="profileOpen"
+            aria-haspopup="menu"
+            aria-controls="profile-menu"
+            data-profile-toggle
+            @click="profileOpen = !profileOpen"
+          >
+            <span
+              class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-900 text-sm font-semibold text-white"
+              aria-hidden="true"
+              >{{ initials }}</span
+            >
+            <span class="hidden min-w-0 sm:block">
+              <span class="block truncate text-sm font-semibold text-primary-900">{{
+                auth.user.name
+              }}</span>
+              <span class="block truncate text-xs text-slate-600">{{ auth.user.role_label }}</span>
+            </span>
+            <svg
+              class="size-4 shrink-0 text-slate-500 transition-transform"
+              :class="{ 'rotate-180': profileOpen }"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path
+                fill-rule="evenodd"
+                d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z"
+                clip-rule="evenodd"
+              />
+            </svg>
+          </button>
+          <div
+            v-show="profileOpen"
+            id="profile-menu"
+            role="menu"
+            class="absolute right-0 z-40 mt-2 w-60 overflow-hidden rounded-xl border border-stroke bg-white py-1 text-sm shadow-[0_18px_40px_-18px_rgb(0_0_100/0.4)]"
+            data-profile-menu
+          >
+            <button
+              v-if="auth.user.role !== 'super_admin'"
+              type="button"
+              role="menuitem"
+              class="block w-full px-4 py-2.5 text-left font-medium text-ink hover:bg-primary-50"
+              data-change-password-open
+              @click="openChangePassword"
+            >
+              Change password
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              class="block w-full px-4 py-2.5 text-left font-medium text-red-700 hover:bg-red-50"
+              :disabled="isLoggingOut"
+              data-logout
+              @click="logout"
+            >
+              {{ isLoggingOut ? 'Logging out…' : 'Logout' }}
+            </button>
+          </div>
         </div>
         <button
+          v-else
           type="button"
-          class="btn btn-primary shrink-0 px-4 text-sm"
-          :class="{ 'ml-auto': !auth.user }"
+          class="btn btn-primary ml-auto shrink-0 px-4 text-sm"
           :disabled="isLoggingOut"
           @click="logout"
         >
@@ -464,6 +576,7 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
         <slot />
       </main>
       <AppToast />
+      <ChangePasswordDialog v-model:open="passwordOpen" />
     </div>
   </div>
 </template>

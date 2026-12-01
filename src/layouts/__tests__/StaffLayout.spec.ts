@@ -101,10 +101,14 @@ describe('StaffLayout menu', () => {
     expect(navLabels()).not.toContain('Settings')
   })
 
-  it.each(['admin', 'super_admin'] as const)('shows "Settings" to %s', async (role) => {
-    await mountAs(role)
-
+  it('shows "Settings" to the super admin only, not the admin', async () => {
+    await mountAs('super_admin')
     expect(navLabels()).toContain('Settings')
+    wrapper.unmount()
+
+    await mountAs('admin')
+    expect(navLabels()).not.toContain('Settings')
+    expect(navLabels()).not.toContain('Users')
   })
 
   it('shows the company name as text at the top of the sidebar, with no logo image', async () => {
@@ -115,7 +119,7 @@ describe('StaffLayout menu', () => {
   })
 
   it('links "Settings" to the settings overview and highlights it on every settings page', async () => {
-    await mountAs('admin', '/admin/settings/countries')
+    await mountAs('super_admin', '/admin/settings/countries')
 
     const settings = wrapper
       .findAll('nav[aria-label="Staff portal"] a')
@@ -133,6 +137,7 @@ describe('StaffLayout menu', () => {
         'Payment Report',
         'Company Report',
         'Reference Report',
+        'Recruitment Agent Report',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -146,11 +151,10 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
+        'Recruitment Agent Report',
         'All Passports',
         'Returned Passports',
         'Approvals',
-        'Users',
-        'Settings',
       ],
     ],
     [
@@ -187,11 +191,11 @@ describe('StaffLayout menu', () => {
         'Visa',
         'BMET Clearance',
         'Flight',
-        'Recruitment Agents',
         'Recruitment Agent Approvals',
         'Companies',
         'References',
         'Medical Centers',
+        'Recruitment Agents',
         'Users',
       ],
     ],
@@ -201,6 +205,7 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
+        'Recruitment Agent Report',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
@@ -355,12 +360,13 @@ describe('StaffLayout menu', () => {
     )
     expect(navLabels()).not.toContain('Unfit Passports')
   })
-  it('puts Companies, References and Medical Centers in a Master Data dropdown for the operations head', async () => {
+  it('puts Companies, References, Medical Centers, Recruitment Agents and Users in a Manage dropdown for the operations head', async () => {
     await mountAs('operation_head')
 
-    const toggle = wrapper.get('[data-nav-group="master-data"]')
-    const group = wrapper.get('#nav-group-master-data')
-    expect(toggle.text()).toBe('Master Data')
+    const toggle = wrapper.get('[data-nav-group="manage"]')
+    const group = wrapper.get('#nav-group-manage')
+    expect(toggle.text()).toBe('Manage')
+    expect(wrapper.find('[data-nav-group="master-data"]').exists()).toBe(false)
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(group.attributes('style')).toContain('display: none')
 
@@ -371,12 +377,144 @@ describe('StaffLayout menu', () => {
       'Companies',
       'References',
       'Medical Centers',
+      'Recruitment Agents',
+      'Users',
     ])
   })
 
-  it('keeps the Master Data dropdown open on one of its pages', async () => {
+  it('puts the three reports in one Reports dropdown under Dashboard', async () => {
+    await mountAs('operation_head')
+
+    const toggle = wrapper.get('[data-nav-group="reports"]')
+    expect(toggle.text()).toBe('Reports')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(
+      wrapper
+        .get('#nav-group-reports')
+        .findAll('[data-label]')
+        .map((l) => l.text()),
+    ).toEqual(['Company Report', 'Reference Report', 'Recruitment Agent Report'])
+    // Not loose in the menu any more.
+    expect(wrapper.findAll('nav > ul > li > a [data-label]').map((l) => l.text())).not.toContain(
+      'Company Report',
+    )
+  })
+
+  it('keeps the Reports dropdown open on one of its pages', async () => {
+    await mountAs('operation_head', '/agent-report')
+
+    expect(wrapper.get('[data-nav-group="reports"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('keeps the Manage dropdown open on one of its pages', async () => {
     await mountAs('operation_head', '/admin-companies')
 
-    expect(wrapper.get('[data-nav-group="master-data"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-nav-group="manage"]').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('puts Change password and Logout in the profile dropdown, for every role', async () => {
+    for (const role of [
+      'data_entry',
+      'operation_head',
+      'accounts_head',
+      'accounts',
+      'admin',
+    ] as const) {
+      await mountAs(role)
+      const menu = wrapper.get('[data-profile-menu]')
+      expect(menu.attributes('style')).toContain('display: none')
+
+      await wrapper.get('[data-profile-toggle]').trigger('click')
+      expect(wrapper.get('[data-profile-toggle]').attributes('aria-expanded')).toBe('true')
+      expect(menu.attributes('style') ?? '').not.toContain('display: none')
+      // Only the two actions: no name / role block inside the menu.
+      expect(menu.findAll('[role="menuitem"]').map((b) => b.text())).toEqual([
+        'Change password',
+        'Logout',
+      ])
+      expect(menu.find('[data-change-password-open]').text()).toBe('Change password')
+      expect(menu.find('[data-logout]').text()).toBe('Logout')
+      wrapper.unmount()
+    }
+
+    // The super admin: Logout only (their password is reset with the existing feature).
+    await mountAs('super_admin')
+    await wrapper.get('[data-profile-toggle]').trigger('click')
+    expect(wrapper.find('[data-profile-menu] [data-change-password-open]').exists()).toBe(false)
+    expect(wrapper.get('[data-profile-menu] [data-logout]').text()).toBe('Logout')
+  })
+
+  it('opens the Change password dialog from the menu and closes the menu', async () => {
+    await mountAs('operation_head')
+    await wrapper.get('[data-profile-toggle]').trigger('click')
+    await wrapper.get('[data-change-password-open]').trigger('click')
+
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[data-profile-toggle]').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-change-password]').exists()).toBe(true)
+  })
+
+  it('closes the menu on a click outside it', async () => {
+    await mountAs('data_entry')
+    await wrapper.get('[data-profile-toggle]').trigger('click')
+
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[data-profile-toggle]').attributes('aria-expanded')).toBe('false')
+  })
+
+  it("shows the pages the user's permissions allow (Settings → Permissions)", async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    // An admin given Agent Approvals and Companies, without the reports.
+    auth.user = makeUser({ role: 'admin', permissions: ['agents.approvals', 'manage.companies'] })
+    auth.isReady = true
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...ROUTE_NAMES.map((name) => ({ path: `/${name}`, name, component: Empty })),
+        { path: '/:step', name: 'step-page', component: Empty },
+        { path: '/admin/settings', name: 'settings', component: Empty },
+      ],
+    })
+    await router.push('/home')
+    wrapper = mount(StaffLayout, { global: { plugins: [pinia, router] } })
+
+    const labels = navLabels()
+    expect(labels).toContain('Recruitment Agent Approvals')
+    expect(labels).toContain('Companies')
+    expect(labels).not.toContain('References')
+    expect(labels).not.toContain('Company Report')
+    expect(labels).not.toContain('All Passports')
+    expect(wrapper.find('[data-nav-group="reports"]').exists()).toBe(false)
+  })
+
+  it('hides the passport flow pages taken away (Settings → Permissions)', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.user = makeUser({
+      role: 'data_entry',
+      permissions: ['flow.entry_list', 'flow.step.calling', 'report.companies'],
+    })
+    auth.isReady = true
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        ...ROUTE_NAMES.map((name) => ({ path: `/${name}`, name, component: Empty })),
+        { path: '/:step', name: 'step-page', component: Empty },
+        { path: '/admin/settings', name: 'settings', component: Empty },
+      ],
+    })
+    await router.push('/home')
+    wrapper = mount(StaffLayout, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+
+    const labels = navLabels()
+    expect(labels).toContain('Passport Entry List')
+    expect(labels).not.toContain('Add Passport')
+    expect(labels).not.toContain('Medical')
   })
 })

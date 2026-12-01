@@ -17,8 +17,7 @@ import { createPassport, getPassport, updatePassport } from '@/api/passports'
 import { createReference, searchReferences } from '@/api/references'
 import { createCompany, searchCompanies } from '@/api/companies'
 import { searchAgents } from '@/api/agents'
-import { AGENT_ASSIGNER_ROLES } from '@/lib/agents'
-import { useAuthStore } from '@/stores/auth'
+import { can } from '@/lib/permissions'
 import type { AgentSummary } from '@/types/agents'
 import { useToast } from '@/composables/useToast'
 import { errorMessage, errorStatus, fieldErrors, firstFieldError } from '@/lib/errors'
@@ -86,11 +85,8 @@ const isEdit = computed(() => entryId.value !== null)
  * The recruitment agent (adding only, data entry): saved with the passport and sent to the
  * Operations Head for approval. Kept for the next passport of a batch.
  */
-const auth = useAuthStore()
 const agent = ref<AgentSummary | null>(null)
-const canChooseAgent = computed(
-  () => !isEdit.value && Boolean(auth.user && AGENT_ASSIGNER_ROLES.includes(auth.user.role)),
-)
+const canChooseAgent = computed(() => !isEdit.value && can('agents.assign'))
 const agentSubtitle = (a: AgentSummary) =>
   a.is_own ? `Own · RL ${a.rl_number}` : `${a.code} · RL ${a.rl_number}`
 
@@ -661,7 +657,11 @@ const inputClass =
           role="status"
           class="mb-6 rounded-lg border border-accent-300 bg-accent-50 px-3 py-2.5 text-sm text-accent-800"
         >
-          You can only edit entries you created.
+          {{
+            entry?.medical_slip_date || entry?.medical_slip?.date
+              ? 'This passport is in Medical (or later): only the Operations Head can edit it now.'
+              : 'You can only edit entries you created.'
+          }}
         </p>
         <p
           v-if="banner"

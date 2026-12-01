@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import PerPageSelect from '@/components/PerPageSelect.vue'
@@ -7,10 +8,15 @@ import {
   approveAgentAssignment,
   approveReference,
   bulkApproveAgentAssignments,
+  bulkApproveAgentUndo,
   downloadAgentApprovalsCsv,
   listAgentApprovals,
+  listAgentUndoRequests,
+  listApprovalAgentCounts,
+  type ApprovalAgentCount,
   listPendingReferences,
   type PendingReference,
+  rejectAgentUndo,
   returnAgentAssignment,
 } from '@/api/agents'
 import { useAgentBadges } from '@/composables/useAgentBadges'
@@ -26,29 +32,37 @@ import type { AgentAssignment, AssignmentStatus } from '@/types/agents'
  * Agent Approvals (the Operations Head): recruitment agent assignments and changes sent by data
  * entry. Approve one, several, or return one for correction with a reason. Nobody approves
  * an assignment they made. The Approved and Returned tabs show what was decided.
+ *
+ * Undo agent request: data entry asked to undo an approved agent (with the reason). Tick them and
+ * Approve ticked (the passports go back to Waiting for Agent), or reject one with a reason (the
+ * agent stays). Nobody approves an undo they asked for.
  */
 const toast = useToast()
 const badges = useAgentBadges()
 
-const TABS: { key: AssignmentStatus; label: string }[] = [
-  { key: 'pending', label: 'Waiting for approval' },
-  { key: 'approved', label: 'Approved' },
+/** The assignment tabs, and the undo requests. */
+type Tab = Exclude<AssignmentStatus, 'removed'> | 'undo'
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'pending', label: 'Waiting agent for approval' },
+  { key: 'undo', label: 'Undo agent request' },
+  { key: 'approved', label: 'Approved agent' },
   { key: 'returned', label: 'Returned' },
 ]
 const route = useRoute()
 const router = useRouter()
 
 /** The open tab and page live in the address (?tab=approved&page=2). */
-const tab = computed<AssignmentStatus>(() => {
+const tab = computed<Tab>(() => {
   const value = route.query.tab
-  return TABS.some((t) => t.key === value) ? (value as AssignmentStatus) : 'pending'
+  return TABS.some((t) => t.key === value) ? (value as Tab) : 'pending'
 })
 const page = computed(() => {
   const n = Number(route.query.page)
   return Number.isInteger(n) && n > 1 ? n : 1
 })
 
-function setTab(key: AssignmentStatus) {
+function setTab(key: Tab) {
   router.replace({ query: key === 'pending' ? {} : { tab: key } })
 }
 
@@ -60,6 +74,28 @@ const referenceId = computed(() => {
   return tab.value === 'pending' && Number.isInteger(n) && n > 0 ? n : null
 })
 const references = shallowRef<PendingReference[]>([])
+
+/* ---------- Agent-wise (Approved agent) ---------- */
+
+/** ?agent=<id>: only that agent's approved passports (Approved agent tab). */
+const agentId = computed(() => {
+  const n = Number(route.query.agent)
+  return tab.value === 'approved' && Number.isInteger(n) && n > 0 ? n : null
+})
+const agentCounts = shallowRef<ApprovalAgentCount[]>([])
+const agentTotal = computed(() => agentCounts.value.reduce((sum, a) => sum + a.count, 0))
+
+async function loadAgentCounts() {
+  try {
+    agentCounts.value = await listApprovalAgentCounts('approved')
+  } catch {
+    agentCounts.value = []
+  }
+}
+
+function setAgent(id: number | null) {
+  router.replace({ query: id ? { tab: 'approved', agent: String(id) } : { tab: 'approved' } })
+}
 
 async function loadReferences() {
   try {
@@ -113,13 +149,19 @@ async function load() {
   isLoading.value = true
   loadError.value = null
   try {
-    list.value = await listAgentApprovals({
-      status: tab.value,
-      reference_id: referenceId.value ?? undefined,
-      page: page.value,
-      per_page: perPage.value,
-    })
+    const current = tab.value
+    list.value =
+      current === 'undo'
+        ? await listAgentUndoRequests({ page: page.value, per_page: perPage.value })
+        : await listAgentApprovals({
+            status: current,
+            reference_id: referenceId.value ?? undefined,
+            agent_id: agentId.value ?? undefined,
+            page: page.value,
+            per_page: perPage.value,
+          })
     if (tab.value === 'pending') loadReferences()
+    if (tab.value === 'approved') loadAgentCounts()
     selected.value = new Set()
   } catch (error) {
     if (errorStatus(error) !== 401)
@@ -130,9 +172,17 @@ async function load() {
   badges.refresh()
 }
 const perPage = usePerPage(() => load())
-watch([tab, page, referenceId], load, { immediate: true })
+watch([tab, page, referenceId, agentId], load, { immediate: true })
 
-const approvable = computed(() => list.value?.data.filter((row) => row.can.approve) ?? [])
+/** The rows that can be ticked: approvable assignments, or undo requests one may decide. */
+const approvable = computed(
+  () =>
+    list.value?.data.filter((row) =>
+      tab.value === 'undo' ? row.can.decide_undo === true : row.can.approve,
+    ) ?? [],
+)
+/** Tick boxes and Approve ticked: Waiting for approval and Undo requests. */
+const tickable = computed(() => tab.value === 'pending' || tab.value === 'undo')
 const allSelected = computed(
   () => approvable.value.length > 0 && approvable.value.every((row) => selected.value.has(row.id)),
 )
@@ -167,9 +217,15 @@ async function approveSelected() {
   if (!selected.value.size) return
   bulkBusy.value = true
   try {
-    const result = await bulkApproveAgentAssignments([...selected.value])
+    const ids = [...selected.value]
+    const result =
+      tab.value === 'undo'
+        ? await bulkApproveAgentUndo(ids)
+        : await bulkApproveAgentAssignments(ids)
     toast.success(
-      `${result.updated.length} approved${result.skipped.length ? `, ${result.skipped.length} skipped` : ''}.`,
+      tab.value === 'undo'
+        ? `${result.updated.length} undo(s) approved: back to Waiting for Agent${result.skipped.length ? `, ${result.skipped.length} skipped` : ''}.`
+        : `${result.updated.length} approved${result.skipped.length ? `, ${result.skipped.length} skipped` : ''}.`,
     )
     if (result.skipped.length)
       toast.error(result.skipped.map((s) => `${s.passport_number}: ${s.reason}`).join(' · '))
@@ -181,12 +237,25 @@ async function approveSelected() {
   }
 }
 
+/* ---------- Undo requests ---------- */
+
+/** The reason dialog: return an assignment for correction, or reject an undo request. */
+const returnMode = ref<'return' | 'reject-undo'>('return')
+
+function askRejectUndo(row: AgentAssignment) {
+  returnMode.value = 'reject-undo'
+  returnTarget.value = row
+  returnError.value = null
+  returnOpen.value = true
+}
+
 const returnTarget = ref<AgentAssignment | null>(null)
 const returnOpen = ref(false)
 const returnBusy = ref(false)
 const returnError = ref<string | null>(null)
 
 function askReturn(row: AgentAssignment) {
+  returnMode.value = 'return'
   returnTarget.value = row
   returnError.value = null
   returnOpen.value = true
@@ -198,13 +267,18 @@ async function confirmReturn(reason: string) {
   returnBusy.value = true
   returnError.value = null
   try {
-    await returnAgentAssignment(row.id, reason)
+    if (returnMode.value === 'reject-undo') {
+      await rejectAgentUndo(row.id, reason)
+      toast.success(`${row.passport?.passport_number}: undo rejected. The agent stays.`)
+    } else {
+      await returnAgentAssignment(row.id, reason)
+      toast.success(`${row.passport?.passport_number}: returned to data entry for correction.`)
+    }
     returnOpen.value = false
-    toast.success(`${row.passport?.passport_number}: returned to data entry for correction.`)
     load()
   } catch (error) {
     if (errorStatus(error) !== 401)
-      returnError.value = errorMessage(error, 'Could not return it. Please try again.')
+      returnError.value = errorMessage(error, 'Could not save. Please try again.')
   } finally {
     returnBusy.value = false
   }
@@ -215,10 +289,14 @@ async function confirmReturn(reason: string) {
 const isExporting = ref(false)
 
 async function exportCsv() {
-  if (isExporting.value) return
+  if (isExporting.value || tab.value === 'undo') return
   isExporting.value = true
   try {
-    const fileName = await downloadAgentApprovalsCsv(tab.value, referenceId.value ?? undefined)
+    const fileName = await downloadAgentApprovalsCsv(
+      tab.value,
+      referenceId.value ?? undefined,
+      agentId.value ?? undefined,
+    )
     toast.success(`Downloaded ${fileName}.`)
   } catch (error) {
     toast.error(errorMessage(error, 'Could not export. Please try again.'))
@@ -231,6 +309,10 @@ const tabClass = (active: boolean) =>
   active
     ? 'bg-primary-900 text-white'
     : 'bg-white text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50'
+const agentChip = (active: boolean) =>
+  active
+    ? 'bg-primary-900 text-white'
+    : 'bg-white text-primary-900 ring-1 ring-slate-300 hover:bg-primary-50'
 const actionClass =
   'rounded-md px-2 py-1.5 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 disabled:opacity-50'
 </script>
@@ -261,10 +343,14 @@ const actionClass =
             <span v-if="t.key === 'pending' && badges.approvals.value" class="ml-1 tabular-nums"
               >({{ badges.approvals.value }})</span
             >
+            <span v-if="t.key === 'undo' && badges.undoRequests.value" class="ml-1 tabular-nums"
+              >({{ badges.undoRequests.value }})</span
+            >
           </button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button
+            v-if="tab !== 'undo' && can('reports.export')"
             type="button"
             class="btn btn-white text-sm"
             :disabled="isExporting || !list || list.data.length === 0"
@@ -286,7 +372,7 @@ const actionClass =
             {{ isExporting ? 'Exporting…' : 'Export CSV' }}
           </button>
           <button
-            v-if="tab === 'pending' && approvable.length"
+            v-if="tickable && approvable.length"
             type="button"
             class="btn btn-primary text-sm"
             :disabled="!selected.size || bulkBusy"
@@ -296,6 +382,44 @@ const actionClass =
             {{ bulkBusy ? 'Approving…' : `Approve ticked (${selected.size})` }}
           </button>
         </div>
+      </div>
+
+      <!-- Approved agent: agent-wise, one agent at a time -->
+      <div
+        v-if="tab === 'approved' && agentCounts.length"
+        class="mt-4 flex flex-wrap gap-2 rounded-xl bg-surface p-3"
+        role="group"
+        aria-label="Recruitment agent"
+        data-approved-agents
+      >
+        <button
+          type="button"
+          class="rounded-lg px-3 py-2 text-left text-sm"
+          :class="agentChip(agentId === null)"
+          :aria-pressed="agentId === null"
+          data-agent="all"
+          @click="setAgent(null)"
+        >
+          <span class="font-semibold">All agents</span>
+          <span class="ml-1 tabular-nums">({{ agentTotal }})</span>
+        </button>
+        <button
+          v-for="a in agentCounts"
+          :key="a.id"
+          type="button"
+          class="rounded-lg px-3 py-2 text-left text-sm"
+          :class="agentChip(agentId === a.id)"
+          :aria-pressed="agentId === a.id"
+          :data-agent="a.id"
+          @click="setAgent(a.id)"
+        >
+          <span class="font-semibold">{{ a.name }}</span>
+          <span v-if="a.is_own" class="ml-1 text-xs font-semibold">(Own)</span>
+          <span class="ml-1 tabular-nums">({{ a.count }})</span>
+          <span class="block text-xs" :class="agentId === a.id ? 'text-white/80' : 'text-muted'"
+            >{{ a.code }} · RL {{ a.rl_number }}</span
+          >
+        </button>
       </div>
 
       <!-- Waiting for approval: one reference at a time, and approve all of it -->
@@ -352,13 +476,19 @@ const actionClass =
           class="py-12 text-center font-semibold text-ink"
           data-empty
         >
-          {{ tab === 'pending' ? 'Nothing is waiting for approval.' : 'Nothing here yet.' }}
+          {{
+            tab === 'pending'
+              ? 'No agent is waiting for approval.'
+              : tab === 'undo'
+                ? 'No undo agent request is waiting.'
+                : 'Nothing here yet.'
+          }}
         </p>
         <div v-else class="overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead class="border-b border-stroke text-xs tracking-wider text-muted uppercase">
               <tr>
-                <th v-if="tab === 'pending'" scope="col" class="w-10 py-3 pr-2">
+                <th v-if="tickable" scope="col" class="w-10 py-3 pr-2">
                   <input
                     type="checkbox"
                     :checked="allSelected"
@@ -369,11 +499,21 @@ const actionClass =
                 <th scope="col" class="py-3 pr-4 font-semibold">Passport</th>
                 <th scope="col" class="py-3 pr-4 font-semibold">Agent</th>
                 <th scope="col" class="py-3 pr-4 font-semibold">Date</th>
-                <th scope="col" class="py-3 pr-4 font-semibold">Remark / reason</th>
-                <th scope="col" class="py-3 pr-4 font-semibold">Assigned by</th>
+                <th scope="col" class="py-3 pr-4 font-semibold">
+                  {{ tab === 'undo' ? 'Undo reason' : 'Remark / reason' }}
+                </th>
+                <th scope="col" class="py-3 pr-4 font-semibold">
+                  {{ tab === 'undo' ? 'Asked by' : 'Assigned by' }}
+                </th>
                 <th scope="col" class="py-3 pr-4 font-semibold">Stage</th>
                 <th scope="col" class="py-3 font-semibold">
-                  {{ tab === 'pending' ? '' : tab === 'approved' ? 'Approved by' : 'Returned' }}
+                  {{
+                    tab === 'pending' || tab === 'undo'
+                      ? ''
+                      : tab === 'approved'
+                        ? 'Approved by'
+                        : 'Returned'
+                  }}
                 </th>
               </tr>
             </thead>
@@ -384,9 +524,9 @@ const actionClass =
                 class="align-top"
                 :data-assignment="row.id"
               >
-                <td v-if="tab === 'pending'" class="py-3 pr-2">
+                <td v-if="tickable" class="py-3 pr-2">
                   <input
-                    v-if="row.can.approve"
+                    v-if="tab === 'undo' ? row.can.decide_undo : row.can.approve"
                     type="checkbox"
                     :checked="selected.has(row.id)"
                     :aria-label="`Tick ${row.passport?.passport_number}`"
@@ -414,8 +554,14 @@ const actionClass =
                   </span>
                 </td>
                 <td class="py-3 pr-4 whitespace-nowrap">{{ toDisplayDate(row.assigned_date) }}</td>
-                <td class="py-3 pr-4 break-words">{{ row.remark || '—' }}</td>
-                <td class="py-3 pr-4">{{ row.assigned_by?.name ?? '—' }}</td>
+                <td class="py-3 pr-4 break-words">
+                  {{ (tab === 'undo' ? row.undo_reason : row.remark) || '—' }}
+                </td>
+                <td class="py-3 pr-4">
+                  {{
+                    (tab === 'undo' ? row.undo_requested_by?.name : row.assigned_by?.name) ?? '—'
+                  }}
+                </td>
                 <td class="py-3 pr-4 whitespace-nowrap">
                   {{ row.passport ? BUCKET_LABELS[row.passport.bucket] : '—' }}
                 </td>
@@ -441,6 +587,19 @@ const actionClass =
                       </button>
                     </template>
                     <span v-else class="text-xs text-muted">You made this one</span>
+                  </div>
+                  <div v-else-if="tab === 'undo'" class="flex flex-wrap justify-end gap-1">
+                    <template v-if="row.can.decide_undo">
+                      <button
+                        type="button"
+                        :class="[actionClass, 'text-red-700 hover:bg-red-50']"
+                        data-reject-undo
+                        @click="askRejectUndo(row)"
+                      >
+                        Reject
+                      </button>
+                    </template>
+                    <span v-else class="text-xs text-muted">You asked for this one</span>
                   </div>
                   <template v-else-if="tab === 'approved'">{{
                     row.approved_by?.name ?? '—'
@@ -492,12 +651,27 @@ const actionClass =
 
     <ReturnReasonDialog
       v-model:open="returnOpen"
-      title="Return for correction"
+      :title="returnMode === 'reject-undo' ? 'Reject undo request' : 'Return for correction'"
+      v-bind="
+        returnMode === 'reject-undo'
+          ? {
+              placeholder: 'e.g. The agent is right for this passport',
+              missingText: 'Write why the undo is rejected.',
+              confirmLabel: 'Reject undo',
+              busyLabel: 'Rejecting…',
+            }
+          : {}
+      "
       :busy="returnBusy"
       :error="returnError"
       @confirm="confirmReturn"
     >
-      <p v-if="returnTarget" class="text-sm">
+      <p v-if="returnTarget && returnMode === 'reject-undo'" class="text-sm">
+        {{ returnTarget.passport?.passport_number }} →
+        <strong>{{ returnTarget.agent?.name }}</strong
+        >. The agent stays approved; data entry sees the reason in the passport history.
+      </p>
+      <p v-else-if="returnTarget" class="text-sm">
         {{ returnTarget.passport?.passport_number }} →
         <strong>{{ returnTarget.agent?.name }}</strong
         >. Data entry sees the reason and sends a corrected one.

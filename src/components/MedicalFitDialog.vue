@@ -1,36 +1,87 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
-import { recordMedicalResult } from '@/api/medical'
+import QuickAddModal, { type QuickAddValues } from '@/components/QuickAddModal.vue'
+import SearchSelect from '@/components/SearchSelect.vue'
+import { recordMedicalResult, updateMedicalDate } from '@/api/medical'
+import { createMedicalCenter, searchMedicalCenters } from '@/api/medicalCenters'
+import { useToast } from '@/composables/useToast'
 import { addDays, businessToday, toApiDate, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
+import { PASSPORT_ROLES } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth'
 import { useCountriesStore } from '@/stores/countries'
 import { useDateRules } from '@/lib/dateRules'
-import type { MedicalSaveResponse } from '@/types/medical'
+import type { MedicalCenterSummary, MedicalSaveResponse } from '@/types/medical'
 import type { PassportEntry } from '@/types/passport'
 
 /**
- * "Mark NAME as FIT?": the fit medical's issue date (required, not in the future) and its
- * expiry date (required, after the issue date), prefilled with the issue date plus the
- * standard validity from the settings (GET /defaults). A hint shows when the chosen validity
- * differs from the standard. Saving keeps the passport in Medical → Fit (it is not in Calling
- * until it is marked Online).
+ * "Mark NAME as FIT?" in two steps, each saved on its own.
+ *
+ * Step 1, medical details: the medical date (today or earlier) and the medical centre, both
+ * required. "Save & continue" saves them to the passport (PATCH /medical-date); the passport
+ * stays in Medical → Pending, and closing the dialog after this keeps them.
+ *
+ * Step 2, the fit certificate: issue date (required, not in the future) and expiry date
+ * (required, after the issue date), prefilled with the issue date plus the standard validity
+ * from the settings. Shown only once step 1 is saved; Confirm records the fit result and the
+ * passport moves to Medical → Fit (it is not in Calling until it is marked Online).
+ *
+ * A passport whose medical date and centre are already saved opens on step 2, with a link
+ * back to step 1 to change them.
  */
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ passport: PassportEntry | null }>()
-const emit = defineEmits<{ saved: [response: MedicalSaveResponse] }>()
+const emit = defineEmits<{
+  saved: [response: MedicalSaveResponse]
+  /** Step 1 was saved: the list should show the new medical date and centre. */
+  detailsSaved: [passport: PassportEntry]
+}>()
 
+const toast = useToast()
+const auth = useAuthStore()
+
+const medicalDateId = useId()
 const issueId = useId()
 const expiryId = useId()
 
+const step = ref<1 | 2>(1)
 const today = ref(businessToday())
+
+/* ---------- Step 1: medical date and centre ---------- */
+
+/** What is saved on the passport (step 1 is complete when both are set). */
+const savedDate = ref<string | null>(null)
+const savedCenter = ref<MedicalCenterSummary | null>(null)
+const step1Done = computed(() => Boolean(savedDate.value && savedCenter.value))
+
+const medicalDate = ref('')
+const center = ref<MedicalCenterSummary | null>(null)
+
+const fetchCenters = (q: string) => searchMedicalCenters(q)
+/** Data entry and the operations head add a centre here; only the head manages the list. */
+const canAddCenter = computed(() => !!auth.user && PASSPORT_ROLES.includes(auth.user.role))
+const centerModalOpen = ref(false)
+const centerQuery = ref('')
+
+function openCenterModal(query: string) {
+  centerQuery.value = query
+  centerModalOpen.value = true
+}
+
+const saveCenter = (values: QuickAddValues) => createMedicalCenter(values.name)
+
+function onCenterAdded(item: MedicalCenterSummary) {
+  center.value = item
+  toast.success(`Medical center “${item.name}” added.`)
+}
+
+/* ---------- Step 2: the fit certificate ---------- */
+
 const issueDate = ref('')
 const expiryDate = ref('')
 /** The user typed their own expiry: changing the issue date no longer moves it. */
 const expiryEdited = ref(false)
-const errors = ref<Record<string, string>>({})
-const banner = ref<string | null>(null)
-const isSaving = ref(false)
 
 const countries = useCountriesStore()
 const dateRules = useDateRules(() => props.passport?.company?.country?.code)
@@ -42,20 +93,53 @@ const standardExpiry = computed(() => {
   return issue ? addDays(issue, validityDays.value) : ''
 })
 
+/* ---------- Shared state ---------- */
+
+const errors = ref<Record<string, string>>({})
+const banner = ref<string | null>(null)
+const isSaving = ref(false)
+
+/** Step 2 starts from the saved medical date (when not in the future). */
+function startStep2() {
+  const date = savedDate.value ?? ''
+  issueDate.value = date && date <= today.value ? date : today.value
+  expiryEdited.value = false
+  expiryDate.value = standardExpiry.value
+  errors.value = {}
+  banner.value = null
+  step.value = 2
+}
+
+function startStep1() {
+  medicalDate.value = savedDate.value ?? ''
+  center.value = savedCenter.value
+  errors.value = {}
+  banner.value = null
+  step.value = 1
+}
+
 watch(open, async (isOpen) => {
   if (!isOpen) return
-  // A changed setting applies without reloading the app; on failure the last values stay.
-  await countries.refreshDefaults()
-  if (!open.value) return
+  const passport = props.passport
   today.value = businessToday()
-  const medicalDate = props.passport?.medical_date ?? ''
-  issueDate.value = medicalDate && medicalDate <= today.value ? medicalDate : today.value
+  savedDate.value = passport?.medical_date ?? null
+  savedCenter.value = passport?.medical_center ?? passport?.medical_slip?.medical_center ?? null
+  medicalDate.value = savedDate.value ?? ''
+  center.value = savedCenter.value
+  issueDate.value = ''
   expiryDate.value = ''
   expiryEdited.value = false
   errors.value = {}
   banner.value = null
-  if (!expiryEdited.value) expiryDate.value = standardExpiry.value
+  step.value = 1
+  // A changed setting applies without reloading the app; on failure the last values stay.
+  await countries.refreshDefaults()
+  if (!open.value) return
+  if (step1Done.value) startStep2()
 })
+
+watch(medicalDate, () => delete errors.value.medical_date)
+watch(center, () => delete errors.value.medical_center_id)
 
 watch(issueDate, () => {
   delete errors.value.issue_date
@@ -75,9 +159,65 @@ const validityHint = computed(() => {
   return `The standard validity is ${validityDays.value} days (${toDisplayDate(standardExpiry.value)}). This expiry date is different.`
 })
 
-async function save() {
+/** Puts a failed save's errors on the step's fields; anything else goes in the banner. */
+function showError(error: unknown, known: string[], fallback: string) {
+  const status = errorStatus(error)
+  if (status === 422) {
+    errors.value = fieldErrors(error)
+    const other = Object.entries(errors.value).filter(([k]) => !known.includes(k))
+    if (other.length > 0 || Object.keys(errors.value).length === 0)
+      banner.value = other.map(([, m]) => m).join(' ') || errorMessage(error)
+  } else if (status === 403) {
+    banner.value = errorMessage(error, 'You are not allowed to do this.')
+  } else if (status !== 401) {
+    banner.value = errorMessage(error, fallback)
+  }
+}
+
+/** Step 1: saves the medical date and centre, then moves on to step 2. */
+async function saveDetails() {
   const passport = props.passport
   if (!passport || isSaving.value) return
+  banner.value = null
+  const date = toApiDate(medicalDate.value)
+  const e: Record<string, string> = {}
+  if (!medicalDate.value) e.medical_date = 'Enter the medical date.'
+  else if (!date) e.medical_date = 'Enter a valid date.'
+  else if (date > today.value) e.medical_date = 'The medical date cannot be in the future.'
+  if (!center.value) e.medical_center_id = 'Choose the medical center.'
+  errors.value = e
+  if (Object.keys(e).length > 0 || !center.value) return
+
+  // Nothing changed: no need to save again.
+  if (date === savedDate.value && center.value.id === savedCenter.value?.id) {
+    startStep2()
+    return
+  }
+
+  isSaving.value = true
+  try {
+    const updated = await updateMedicalDate(passport.id, date, center.value.id)
+    savedDate.value = updated.medical_date ?? date
+    savedCenter.value =
+      updated.medical_center ?? updated.medical_slip?.medical_center ?? center.value
+    toast.success(`${passport.passport_number}: medical date and center saved.`)
+    emit('detailsSaved', updated)
+    startStep2()
+  } catch (error) {
+    showError(
+      error,
+      ['medical_date', 'medical_center_id'],
+      'Could not save the medical details. Please try again.',
+    )
+  } finally {
+    isSaving.value = false
+  }
+}
+
+/** Step 2: records the fit result. */
+async function saveFit() {
+  const passport = props.passport
+  if (!passport || isSaving.value || !step1Done.value) return
   banner.value = null
   const issue = toApiDate(issueDate.value)
   const expiry = toApiDate(expiryDate.value)
@@ -100,18 +240,7 @@ async function save() {
     emit('saved', response)
     open.value = false
   } catch (error) {
-    const status = errorStatus(error)
-    if (status === 422) {
-      errors.value = fieldErrors(error)
-      const known = ['issue_date', 'expiry_date']
-      const other = Object.entries(errors.value).filter(([k]) => !known.includes(k))
-      if (other.length > 0 || Object.keys(errors.value).length === 0)
-        banner.value = other.map(([, m]) => m).join(' ') || errorMessage(error)
-    } else if (status === 403) {
-      banner.value = errorMessage(error, 'You are not allowed to record this result.')
-    } else if (status !== 401) {
-      banner.value = errorMessage(error, 'Could not save the result. Please try again.')
-    }
+    showError(error, ['issue_date', 'expiry_date'], 'Could not save the result. Please try again.')
   } finally {
     isSaving.value = false
   }
@@ -127,15 +256,133 @@ const inputClass =
     :title="passport ? `Mark ${passport.passport_name} as FIT?` : 'Mark as FIT?'"
     :busy="isSaving"
   >
-    <form class="space-y-4" novalidate data-fit-dialog @submit.prevent="save">
-      <p
-        v-if="banner"
-        role="alert"
-        class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-        data-fit-banner
-      >
-        {{ banner }}
+    <p class="mb-4 text-xs font-semibold tracking-wide text-primary-800 uppercase" data-fit-step>
+      Step {{ step }} of 2 · {{ step === 1 ? 'Medical details' : 'Fit certificate' }}
+    </p>
+
+    <p
+      v-if="banner"
+      role="alert"
+      class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+      data-fit-banner
+    >
+      {{ banner }}
+    </p>
+
+    <!-- Step 1: medical date and centre, saved on their own. -->
+    <form
+      v-if="step === 1"
+      class="space-y-4"
+      novalidate
+      data-fit-step1
+      @submit.prevent="saveDetails"
+    >
+      <div data-fit-field="medical_date">
+        <label :for="medicalDateId" class="block text-sm font-medium text-slate-700">
+          Medical date<span class="text-red-700" aria-hidden="true"> *</span>
+        </label>
+        <input
+          :id="medicalDateId"
+          v-model="medicalDate"
+          type="date"
+          :max="today"
+          required
+          :class="[inputClass, errors.medical_date ? 'border-red-500' : 'border-slate-300']"
+          :aria-invalid="errors.medical_date ? 'true' : undefined"
+          :aria-describedby="
+            errors.medical_date ? `${medicalDateId}-error` : `${medicalDateId}-hint`
+          "
+        />
+        <p
+          v-if="!errors.medical_date"
+          :id="`${medicalDateId}-hint`"
+          class="mt-1 text-xs text-muted"
+        >
+          {{ toDisplayDate(toApiDate(medicalDate)) || 'DD-MM-YYYY' }} · The day of the medical
+          (today or earlier).
+        </p>
+        <p v-else :id="`${medicalDateId}-error`" class="mt-1 text-sm text-red-700">
+          {{ errors.medical_date }}
+        </p>
+      </div>
+
+      <SearchSelect
+        v-model="center"
+        :fetch="fetchCenters"
+        label="Medical center"
+        required
+        placeholder="Search medical center…"
+        :add-label="canAddCenter ? 'Add new medical center' : undefined"
+        :error="errors.medical_center_id"
+        clearable
+        data-fit-field="medical_center"
+        @add="openCenterModal"
+      />
+
+      <p class="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+        Saved on its own: the passport stays in Pending until the fit certificate is entered in step
+        2.
       </p>
+
+      <div class="flex flex-col-reverse gap-3 pt-1 sm:flex-row sm:justify-end">
+        <button
+          v-if="step1Done"
+          type="button"
+          class="rounded-full px-5 py-2 font-semibold text-primary-800 hover:bg-primary-50"
+          :disabled="isSaving"
+          data-fit-back
+          @click="startStep2"
+        >
+          Back to step 2
+        </button>
+        <button
+          v-else
+          type="button"
+          class="rounded-full px-5 py-2 font-semibold text-primary-800 hover:bg-primary-50"
+          :disabled="isSaving"
+          @click="open = false"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          class="btn btn-primary text-sm"
+          :disabled="isSaving"
+          data-fit-save-details
+        >
+          {{ isSaving ? 'Saving…' : 'Save & continue' }}
+        </button>
+      </div>
+    </form>
+
+    <!-- Step 2: the fit certificate (only once step 1 is saved). -->
+    <form
+      v-else-if="step1Done"
+      class="space-y-4"
+      novalidate
+      data-fit-dialog
+      @submit.prevent="saveFit"
+    >
+      <div
+        class="flex items-start justify-between gap-3 rounded-lg bg-surface px-3 py-2 text-sm"
+        data-fit-details
+      >
+        <p>
+          <span class="text-muted">Medical:</span>
+          <span class="font-medium text-ink">{{ toDisplayDate(savedDate ?? '') }}</span>
+          <span class="text-muted"> · </span>
+          <span class="font-medium text-ink">{{ savedCenter?.name }}</span>
+        </p>
+        <button
+          type="button"
+          class="shrink-0 font-semibold text-primary-800 underline-offset-2 hover:underline"
+          :disabled="isSaving"
+          data-fit-change-details
+          @click="startStep1"
+        >
+          Change
+        </button>
+      </div>
 
       <div data-fit-field="issue_date">
         <label :for="issueId" class="block text-sm font-medium text-slate-700">
@@ -209,4 +456,14 @@ const inputClass =
       </div>
     </form>
   </BaseDialog>
+
+  <!-- Outside the dialog's forms: forms cannot be nested. -->
+  <QuickAddModal
+    v-model:open="centerModalOpen"
+    title="Add new medical center"
+    name-label="Medical center name"
+    :initial-name="centerQuery"
+    :save="saveCenter"
+    @saved="onCenterAdded"
+  />
 </template>

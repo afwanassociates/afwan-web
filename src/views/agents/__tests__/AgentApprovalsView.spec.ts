@@ -3,11 +3,16 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AgentApprovalsView from '../AgentApprovalsView.vue'
+import { useAuthStore } from '@/stores/auth'
+import { makeUser } from '@/test/helpers'
 import {
   approveReference,
+  bulkApproveAgentUndo,
   downloadAgentApprovalsCsv,
   listAgentApprovals,
+  listAgentUndoRequests,
   listPendingReferences,
+  rejectAgentUndo,
 } from '@/api/agents'
 
 vi.mock('@/api/agents', () => ({
@@ -19,7 +24,15 @@ vi.mock('@/api/agents', () => ({
   listPendingReferences: vi.fn(async () => []),
   approveReference: vi.fn(async () => ({ updated: [{ id: 7 }], skipped: [] })),
   fetchAgentApprovalCount: vi.fn(async () => 0),
+  fetchAgentUndoRequestCount: vi.fn(async () => 1),
   fetchAgentChangeCount: vi.fn(async () => 0),
+  listAgentUndoRequests: vi.fn(),
+  listApprovalAgentCounts: vi.fn(async () => [
+    { id: 1, code: 'AG-001', name: 'Own Company', rl_number: 'RL-1', is_own: true, count: 4 },
+    { id: 2, code: 'AG-002', name: 'Karim Overseas', rl_number: 'RL-2', is_own: false, count: 3 },
+  ]),
+  bulkApproveAgentUndo: vi.fn(async () => ({ updated: [{ id: 7 }], skipped: [] })),
+  rejectAgentUndo: vi.fn(async () => ({})),
 }))
 
 const ROW = {
@@ -57,6 +70,7 @@ describe('Agent Approvals: Export CSV', () => {
       meta: { current_page: 1, last_page: 1, per_page: 200, total: 1, from: 1, to: 1 },
     } as never)
     setActivePinia(createPinia())
+    useAuthStore().user = makeUser({ role: 'operation_head' })
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -70,13 +84,13 @@ describe('Agent Approvals: Export CSV', () => {
 
     await wrapper.get('[data-export]').trigger('click')
     await flushPromises()
-    expect(downloadAgentApprovalsCsv).toHaveBeenLastCalledWith('pending', undefined)
+    expect(downloadAgentApprovalsCsv).toHaveBeenLastCalledWith('pending', undefined, undefined)
 
     await wrapper.get('[data-tab="returned"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-export]').trigger('click')
     await flushPromises()
-    expect(downloadAgentApprovalsCsv).toHaveBeenLastCalledWith('returned', undefined)
+    expect(downloadAgentApprovalsCsv).toHaveBeenLastCalledWith('returned', undefined, undefined)
   })
 
   it('pages the list like the other lists: Showing, Rows per page, Previous / Next', async () => {
@@ -85,6 +99,7 @@ describe('Agent Approvals: Export CSV', () => {
       meta: { current_page: 1, last_page: 3, per_page: 15, total: 31, from: 1, to: 15 },
     } as never)
     setActivePinia(createPinia())
+    useAuthStore().user = makeUser({ role: 'operation_head' })
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -125,6 +140,7 @@ describe('Agent Approvals: Export CSV', () => {
       { id: 5, name: 'Abdul Halim', code: 'PT-0005', pending: 1 },
     ])
     setActivePinia(createPinia())
+    useAuthStore().user = makeUser({ role: 'operation_head' })
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -152,5 +168,162 @@ describe('Agent Approvals: Export CSV', () => {
     await approveAll.trigger('click')
     await flushPromises()
     expect(approveReference).toHaveBeenCalledWith(4)
+  })
+})
+
+describe('Agent Approvals: Undo requests', () => {
+  const UNDO = {
+    ...ROW,
+    status: 'approved',
+    is_current: true,
+    undo_reason: 'Wrong agent picked',
+    undo_requested_by: { id: 5, name: 'Rima Data' },
+    can: { approve: false, decide_undo: true },
+  }
+
+  async function openUndoTab(rows = [UNDO]) {
+    vi.mocked(listAgentUndoRequests).mockResolvedValue({
+      data: rows,
+      meta: { current_page: 1, last_page: 1, per_page: 15, total: rows.length, from: 1, to: 1 },
+    } as never)
+    setActivePinia(createPinia())
+    useAuthStore().user = makeUser({ role: 'operation_head' })
+    useAuthStore().user = makeUser({ role: 'operation_head' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: AgentApprovalsView },
+        { path: '/p/:id', name: 'passport-detail', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/?tab=undo')
+    wrapper = mount(
+      { template: '<RouterView />' },
+      { global: { plugins: [router] }, attachTo: document.body },
+    )
+    await flushPromises()
+  }
+
+  it('lists the requests with the reason and who asked, with the count on the tab', async () => {
+    await openUndoTab()
+
+    expect(listAgentUndoRequests).toHaveBeenCalled()
+    expect(wrapper.get('[data-tab="undo"]').text()).toContain('Undo agent request (1)')
+    const row = wrapper.get('[data-assignment="7"]').text()
+    expect(row).toContain('Wrong agent picked')
+    expect(row).toContain('Rima Data')
+    expect(wrapper.find('[data-export]').exists()).toBe(false)
+  })
+
+  it('ticks the requests and approves them together; no single Approve button', async () => {
+    await openUndoTab([UNDO, { ...UNDO, id: 8 }])
+
+    expect(wrapper.find('[data-approve-undo]').exists()).toBe(false)
+    expect(wrapper.find('[data-approve]').exists()).toBe(false)
+    const ticks = wrapper.findAll('tbody input[type="checkbox"]')
+    expect(ticks).toHaveLength(2)
+    await ticks[0]!.setValue(true)
+    await ticks[1]!.setValue(true)
+    const approve = wrapper.get('[data-bulk-approve]')
+    expect(approve.text()).toBe('Approve ticked (2)')
+    await approve.trigger('click')
+    await flushPromises()
+
+    expect(bulkApproveAgentUndo).toHaveBeenCalledWith([7, 8])
+  })
+
+  it('Reject asks for a reason', async () => {
+    await openUndoTab()
+    await wrapper.get('[data-reject-undo]').trigger('click')
+    await flushPromises()
+
+    const textarea = document.body.querySelector<HTMLTextAreaElement>(
+      '[data-field="reason"] textarea',
+    )!
+    textarea.value = 'Agent is right'
+    textarea.dispatchEvent(new Event('input'))
+    textarea.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+
+    expect(rejectAgentUndo).toHaveBeenCalledWith(7, 'Agent is right')
+  })
+
+  it('does not let the one who asked decide', async () => {
+    await openUndoTab([{ ...UNDO, can: { approve: false, decide_undo: false } }])
+
+    expect(wrapper.find('tbody input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.find('[data-bulk-approve]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('You asked for this one')
+  })
+
+  it('names the first tab "Waiting agent for approval"', async () => {
+    await openUndoTab()
+
+    expect(wrapper.get('[data-tab="pending"]').text()).toContain('Waiting agent for approval')
+  })
+
+  it('says so when no undo agent request is waiting', async () => {
+    await openUndoTab([])
+
+    expect(wrapper.get('[data-empty]').text()).toBe('No undo agent request is waiting.')
+  })
+})
+
+describe('Agent Approvals: Approved agent, agent-wise', () => {
+  async function openApproved(path = '/?tab=approved') {
+    vi.mocked(listAgentApprovals).mockResolvedValue({
+      data: [{ ...ROW, status: 'approved' }],
+      meta: { current_page: 1, last_page: 1, per_page: 15, total: 1, from: 1, to: 1 },
+    } as never)
+    setActivePinia(createPinia())
+    useAuthStore().user = makeUser({ role: 'operation_head' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: AgentApprovalsView },
+        { path: '/p/:id', name: 'passport-detail', component: { template: '<div />' } },
+      ],
+    })
+    await router.push(path)
+    wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+    await flushPromises()
+    return router
+  }
+
+  it('names the tab "Approved agent" and shows each agent with its count', async () => {
+    await openApproved()
+
+    expect(wrapper.get('[data-tab="approved"]').text()).toBe('Approved agent')
+    const chips = wrapper.findAll('[data-approved-agents] button').map((b) => b.text())
+    expect(chips[0]).toMatch(/All agents\s*\(7\)/)
+    expect(chips[1]).toContain('Own Company')
+    expect(chips[2]).toContain('Karim Overseas')
+    expect(chips[2]).toContain('(3)')
+  })
+
+  it('lists one agent at a time, kept in the address, and exports that agent', async () => {
+    const router = await openApproved()
+
+    await wrapper.get('[data-agent="2"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'approved', agent: '2' })
+    expect(listAgentApprovals).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'approved', agent_id: 2 }),
+    )
+    expect(wrapper.get('[data-agent="2"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-export]').trigger('click')
+    await flushPromises()
+    expect(downloadAgentApprovalsCsv).toHaveBeenLastCalledWith('approved', undefined, 2)
+
+    await wrapper.get('[data-agent="all"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'approved' })
+  })
+
+  it('has no agent cards on the other tabs', async () => {
+    await openApproved('/?tab=returned')
+
+    expect(wrapper.find('[data-approved-agents]').exists()).toBe(false)
   })
 })

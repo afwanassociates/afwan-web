@@ -1,6 +1,6 @@
 import { computed, ref, watch, type WatchSource } from 'vue'
 import type { ReturnTarget } from '@/components/ReturnPassportDialog.vue'
-import { PASSPORT_MANAGER_ROLES } from '@/lib/roles'
+import { can } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth'
 import type { BulkReturnResult, PassportEntry } from '@/types/passport'
 
@@ -12,7 +12,7 @@ import type { BulkReturnResult, PassportEntry } from '@/types/passport'
 export function useBulkReturn(rows: () => PassportEntry[] | undefined, resetOn: WatchSource) {
   const auth = useAuthStore()
   /** Tick boxes only for the people who return passports. */
-  const enabled = computed(() => !!auth.user && PASSPORT_MANAGER_ROLES.includes(auth.user.role))
+  const enabled = computed(() => !!auth.user && can('passport.return'))
   const selected = ref(new Set<number>())
   const seen = new Map<number, PassportEntry>()
   watch(rows, (list) => list?.forEach((entry) => seen.set(entry.id, entry)), { immediate: true })

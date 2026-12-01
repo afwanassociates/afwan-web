@@ -110,11 +110,14 @@ export interface MedicalSlip {
   medical_center: MedicalCenterSummary | null
 }
 
-/** Body of PATCH /passports/{id}/medical-slip. */
+/**
+ * Body of PATCH /passports/{id}/medical-slip. The medical date and centre are optional here
+ * (entered in step 1 of "Mark as FIT"); left out, the saved ones stay.
+ */
 export interface MedicalSlipPayload {
   /** YYYY-MM-DD; required (null clears it, only while no result is recorded). */
   medical_slip_date: string | null
-  medical_center_id: number | null
+  medical_center_id?: number | null
   /** YYYY-MM-DD, today or earlier; null clears it (not once a result exists). */
   medical_date?: string | null
 }

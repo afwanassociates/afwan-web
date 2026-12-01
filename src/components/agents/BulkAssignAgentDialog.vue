@@ -17,6 +17,12 @@ import type { PassportEntry } from '@/types/passport'
  * stage, grouped by reference: a reference's tick box ticks all its passports, and any number
  * of references (or single passports) can be ticked together. Each goes to the Operations
  * Head for approval; passports that cannot be assigned are listed with the reason.
+ *
+ * Search, tick, search again, tick again: ticks are kept across searches and every ticked
+ * passport is listed under "Ticked passports" (with ✕ to remove it), even when the current
+ * search hides it. Enter in the search box ticks the only passport found and clears the
+ * search for the next one, so a big reference's passports can be picked one by one.
+ * No remark: the agent and the date only.
  */
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [] }>()
@@ -24,13 +30,13 @@ const emit = defineEmits<{ saved: [] }>()
 const toast = useToast()
 const searchId = useId()
 const dateId = useId()
-const remarkId = useId()
 const today = businessToday()
 
 /** The API's most per page: every reference's passports are listed together. */
 const PER_PAGE = 300
 
 const search = ref('')
+const searchInput = ref<HTMLInputElement | null>(null)
 const passports = ref<PassportEntry[]>([])
 const total = ref(0)
 const isLoading = ref(false)
@@ -41,7 +47,6 @@ const known = ref(new Map<number, PassportEntry>())
 
 const agent = ref<AgentSummary | null>(null)
 const date = ref(today)
-const remark = ref('')
 const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
 const isSaving = ref(false)
@@ -74,6 +79,23 @@ async function load() {
 }
 const debounced = useDebounce(load, 300)
 
+/**
+ * Enter in the search box: when the search finds exactly one passport, tick it and clear the
+ * search for the next one. Never submits the form.
+ */
+async function onSearchEnter() {
+  if (!search.value.trim()) return
+  debounced.cancel()
+  await load()
+  if (passports.value.length !== 1) return
+  const only = passports.value[0]!
+  if (!selected.value.has(only.id)) selected.value = new Set([...selected.value, only.id])
+  toast.success(`${only.passport_number} ticked.`)
+  search.value = ''
+  searchInput.value?.focus()
+  load()
+}
+
 watch(open, (isOpen) => {
   if (!isOpen) return
   search.value = ''
@@ -81,7 +103,6 @@ watch(open, (isOpen) => {
   known.value = new Map()
   agent.value = null
   date.value = today
-  remark.value = ''
   errors.value = {}
   banner.value = null
   result.value = null
@@ -144,6 +165,17 @@ const coverage = computed(() => {
     .sort((a, b) => a.name.localeCompare(b.name))
 })
 
+/** Every ticked passport, in the order ticked (hidden ones too). */
+const tickedPassports = computed(() =>
+  [...selected.value]
+    .map((id) => known.value.get(id))
+    .filter((p): p is PassportEntry => p !== undefined),
+)
+
+function clearTicks() {
+  selected.value = new Set()
+}
+
 const allSelected = computed(
   () => passports.value.length > 0 && passports.value.every((p) => selected.value.has(p.id)),
 )
@@ -183,7 +215,7 @@ async function save() {
     const done = await bulkAssignAgent([...selected.value], {
       recruitment_agent_id: agent.value!.id,
       assigned_date: date.value,
-      remark: remark.value.trim().replace(/\s+/g, ' ') || null,
+      remark: null,
     })
     result.value = done
     if (done.updated.length)
@@ -217,6 +249,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
     v-model:open="open"
     title="Assign recruitment agent to many passports"
     :busy="isSaving"
+    wide
   >
     <p
       v-if="banner"
@@ -242,93 +275,155 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
       </ul>
     </div>
 
-    <form class="space-y-4" novalidate @submit.prevent="save">
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div data-field="recruitment_agent_id">
-          <SearchSelect
-            v-model="agent"
-            :fetch="searchAgents"
-            :subtitle-of="subtitle"
-            label="Recruitment Agent"
-            placeholder="Search name, ID or RL number"
-            :error="errors.recruitment_agent_id"
-            required
-          />
-        </div>
-        <div data-field="assigned_date">
-          <label :for="dateId" class="block text-sm font-medium text-slate-700">
-            Date sent to the agent<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="dateId"
-            v-model="date"
-            type="date"
-            :max="today"
-            :class="[inputClass, border('assigned_date')]"
-          />
-          <p v-if="errors.assigned_date" class="mt-1 text-sm text-red-700">
-            {{ errors.assigned_date }}
-          </p>
-        </div>
-      </div>
-      <div>
-        <label :for="remarkId" class="block text-sm font-medium text-slate-700">Remark</label>
-        <input
-          :id="remarkId"
-          v-model="remark"
-          type="text"
-          maxlength="500"
-          placeholder="Optional"
-          :class="[inputClass, 'border-slate-300']"
-        />
-      </div>
-
-      <div class="border-t border-stroke pt-4">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div class="w-full sm:w-72">
-            <label :for="searchId" class="block text-sm font-medium text-slate-700">
-              Search passports without an agent
-            </label>
-            <input
-              :id="searchId"
-              v-model="search"
-              type="search"
-              autocomplete="off"
-              placeholder="Name, passport number or reference"
-              :class="[inputClass, 'border-slate-300']"
-              @input="debounced.run()"
+    <form novalidate @submit.prevent="save">
+      <!-- 1. The agent and the date -->
+      <section aria-labelledby="bulk-agent-heading">
+        <h3 id="bulk-agent-heading" class="text-sm font-semibold tracking-wide text-ink uppercase">
+          1. Agent and date
+        </h3>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <div data-field="recruitment_agent_id">
+            <SearchSelect
+              v-model="agent"
+              :fetch="searchAgents"
+              :subtitle-of="subtitle"
+              label="Recruitment Agent"
+              placeholder="Search name, ID or RL number"
+              :error="errors.recruitment_agent_id"
+              required
             />
           </div>
-          <p class="text-sm text-muted">
-            {{ selected.size }} ticked · {{ total }} without an agent
+          <div data-field="assigned_date">
+            <label :for="dateId" class="block text-sm font-medium text-slate-700">
+              Date sent to the agent<span class="text-red-700" aria-hidden="true"> *</span>
+            </label>
+            <input
+              :id="dateId"
+              v-model="date"
+              type="date"
+              :max="today"
+              :class="[inputClass, border('assigned_date')]"
+            />
+            <p v-if="errors.assigned_date" class="mt-1 text-sm text-red-700">
+              {{ errors.assigned_date }}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. The passports: search, tick, search again -->
+      <section class="mt-6 border-t border-stroke pt-5" aria-labelledby="bulk-passports-heading">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3
+            id="bulk-passports-heading"
+            class="text-sm font-semibold tracking-wide text-ink uppercase"
+          >
+            2. Passports
+          </h3>
+          <p class="text-sm text-muted" data-bulk-counts>
+            <span class="font-semibold text-primary-900">{{ selected.size }} ticked</span>
+            · {{ total }} without an agent
             <template v-if="total > passports.length"
               >(first {{ passports.length }} shown)</template
             >
           </p>
         </div>
-        <p class="mt-2 text-xs text-muted">
-          Tick a reference to tick all its passports. Tick as many references as you need.
-        </p>
-        <p
-          v-if="coverage.length"
-          class="mt-2 rounded-lg bg-primary-50 px-3 py-2 text-sm text-primary-900"
-          data-bulk-coverage
+
+        <div class="relative mt-3">
+          <label :for="searchId" class="sr-only">Search passports without an agent</label>
+          <svg
+            class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+          <input
+            :id="searchId"
+            ref="searchInput"
+            v-model="search"
+            type="search"
+            autocomplete="off"
+            placeholder="Search passports without an agent: name, passport number or reference"
+            class="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-slate-900 focus:border-primary-600"
+            data-bulk-search
+            @input="debounced.run()"
+            @keydown.enter.prevent="onSearchEnter"
+          />
+        </div>
+
+        <div
+          v-if="tickedPassports.length"
+          class="mt-3 rounded-lg border border-primary-200 bg-primary-50 p-3"
+          data-bulk-ticked
         >
-          <span class="font-semibold">Ticked from {{ coverage.length }} reference(s):</span>
-          {{ coverage.map((row) => `${row.name} ${row.ticked}/${row.of}`).join(' · ') }}
-        </p>
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-sm font-semibold text-primary-900">
+              Ticked passports ({{ tickedPassports.length }})
+            </p>
+            <button
+              type="button"
+              class="text-sm font-semibold text-primary-800 underline-offset-2 hover:underline"
+              data-bulk-clear
+              @click="clearTicks"
+            >
+              Clear all
+            </button>
+          </div>
+          <ul class="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+            <li
+              v-for="p in tickedPassports"
+              :key="p.id"
+              class="inline-flex items-center gap-1 rounded-full border border-primary-200 bg-white py-0.5 pr-1 pl-2.5 text-xs"
+              :data-bulk-ticked-passport="p.id"
+            >
+              <span class="font-medium text-ink">{{ p.passport_name }}</span>
+              <span class="font-mono text-slate-600">{{ p.passport_number }}</span>
+              <button
+                type="button"
+                class="ml-0.5 rounded-full px-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700"
+                :aria-label="`Untick ${p.passport_number}`"
+                @click="toggle(p.id)"
+              >
+                ✕
+              </button>
+            </li>
+          </ul>
+          <p
+            v-if="coverage.length"
+            class="mt-2 border-t border-primary-200 pt-2 text-xs text-primary-900"
+            data-bulk-coverage
+          >
+            <span class="font-semibold">From {{ coverage.length }} reference(s):</span>
+            {{ coverage.map((row) => `${row.name} ${row.ticked}/${row.of}`).join(' · ') }}
+          </p>
+        </div>
+
         <p v-if="errors.passport_ids" class="mt-2 text-sm text-red-700">
           {{ errors.passport_ids }}
         </p>
         <p v-if="loadError" class="mt-3 text-sm text-red-700">{{ loadError }}</p>
-        <p v-else-if="!isLoading && passports.length === 0" class="mt-4 text-sm text-muted">
-          Every passport has an agent (or one waiting for approval).
+        <p
+          v-else-if="!isLoading && passports.length === 0"
+          class="mt-3 rounded-lg border border-dashed border-stroke py-8 text-center text-sm text-muted"
+        >
+          <template v-if="search.trim()"
+            >No passport without an agent matches “{{ search.trim() }}”.</template
+          >
+          <template v-else>Every passport has an agent (or one waiting for approval).</template>
         </p>
         <div v-else class="mt-3 max-h-80 overflow-y-auto rounded-lg border border-stroke">
           <table class="w-full text-left text-sm" :aria-busy="isLoading">
-            <thead class="sticky top-0 bg-white text-xs tracking-wider text-muted uppercase">
+            <thead
+              class="sticky top-0 z-10 border-b border-stroke bg-slate-50 text-xs tracking-wider text-muted uppercase"
+            >
               <tr>
-                <th scope="col" class="w-10 px-3 py-2">
+                <th scope="col" class="w-10 px-3 py-2.5">
                   <input
                     type="checkbox"
                     :checked="allSelected"
@@ -337,10 +432,10 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
                     @change="toggleAll"
                   />
                 </th>
-                <th scope="col" class="py-2 pr-3 font-semibold">No.</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Passport</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Received</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Medical slip</th>
+                <th scope="col" class="py-2.5 pr-3 font-semibold">No.</th>
+                <th scope="col" class="py-2.5 pr-3 font-semibold">Passport</th>
+                <th scope="col" class="py-2.5 pr-3 font-semibold">Received</th>
+                <th scope="col" class="py-2.5 pr-3 font-semibold">Medical slip</th>
               </tr>
             </thead>
             <tbody
@@ -349,7 +444,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
               class="divide-y divide-stroke border-t border-stroke"
               :data-bulk-reference="group.key"
             >
-              <tr class="bg-slate-50">
+              <tr class="bg-primary-50/50">
                 <td class="px-3 py-2">
                   <input
                     :id="`${searchId}-ref-${group.key}`"
@@ -369,7 +464,13 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
                   </label>
                 </td>
               </tr>
-              <tr v-for="p in group.passports" :key="p.id" :data-bulk-passport="p.id">
+              <tr
+                v-for="p in group.passports"
+                :key="p.id"
+                class="hover:bg-slate-50"
+                :class="{ 'bg-primary-50/40': selected.has(p.id) }"
+                :data-bulk-passport="p.id"
+              >
                 <td class="px-3 py-2 pl-6">
                   <input
                     type="checkbox"
@@ -378,7 +479,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
                     @change="toggle(p.id)"
                   />
                 </td>
-                <td class="py-2 pr-3 tabular-nums">{{ p.entry_no }}</td>
+                <td class="py-2 pr-3 text-muted tabular-nums">{{ p.entry_no }}</td>
                 <td class="py-2 pr-3">
                   <span class="font-medium text-ink">{{ p.passport_name }}</span>
                   <span class="block font-mono text-xs text-slate-600">{{
@@ -395,20 +496,25 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-        <button
-          type="button"
-          class="rounded-full px-5 py-2.5 font-semibold text-primary-800 hover:bg-primary-50"
-          :disabled="isSaving"
-          @click="open = false"
-        >
-          Close
-        </button>
-        <button type="submit" class="btn btn-primary" :disabled="isSaving" data-action="save">
-          {{ isSaving ? 'Sending…' : `Send ${selected.size || ''} for approval` }}
-        </button>
+      <div
+        class="mt-6 flex flex-col-reverse gap-3 border-t border-stroke pt-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <p class="text-sm text-muted">Each passport goes to the Operations Head for approval.</p>
+        <div class="flex flex-col-reverse gap-3 sm:flex-row">
+          <button
+            type="button"
+            class="rounded-full px-5 py-2.5 font-semibold text-primary-800 hover:bg-primary-50"
+            :disabled="isSaving"
+            @click="open = false"
+          >
+            Close
+          </button>
+          <button type="submit" class="btn btn-primary" :disabled="isSaving" data-action="save">
+            {{ isSaving ? 'Sending…' : `Send ${selected.size || ''} for approval` }}
+          </button>
+        </div>
       </div>
     </form>
   </BaseDialog>

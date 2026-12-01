@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
@@ -272,6 +273,7 @@ const sortButton =
         </p>
       </div>
       <button
+        v-if="can('reports.export')"
         type="button"
         class="btn btn-white text-sm"
         :disabled="isExporting || !report"

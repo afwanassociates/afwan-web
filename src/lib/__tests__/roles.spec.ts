@@ -126,14 +126,10 @@ describe('ROLE_LIST', () => {
 
 describe('user management', () => {
   it('follows the hierarchy: each head manages their own team only', () => {
-    expect(ROLES.admin.manages).toEqual([
-      'accounts_head',
-      'operation_head',
-      'accounts',
-      'data_entry',
-    ])
+    // Users are the super admin's: the admin manages nobody.
+    expect(ROLES.admin.manages).toEqual([])
     expect(ROLES.accounts_head.manages).toEqual(['accounts'])
     expect(ROLES.operation_head.manages).toEqual(['data_entry'])
-    expect(USER_MANAGER_ROLES).toEqual(['super_admin', 'admin', 'accounts_head', 'operation_head'])
+    expect(USER_MANAGER_ROLES).toEqual(['super_admin', 'accounts_head', 'operation_head'])
   })
 })

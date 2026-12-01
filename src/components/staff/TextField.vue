@@ -20,7 +20,9 @@ const id = useId()
 
 <template>
   <div>
-    <label :for="id" class="block text-sm font-medium text-slate-700">{{ label }}</label>
+    <label :for="id" class="block text-sm font-medium text-slate-700"
+      >{{ label }}<span v-if="required" class="text-red-700" aria-hidden="true"> *</span></label
+    >
     <input
       :id="id"
       v-model="model"

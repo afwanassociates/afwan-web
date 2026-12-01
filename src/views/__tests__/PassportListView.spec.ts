@@ -19,6 +19,7 @@ vi.mock('@/api/passports', () => ({
   bulkReturnPassports: vi.fn(),
 }))
 vi.mock('@/api/agents', () => ({
+  bulkRequestAgentUndo: vi.fn(async () => ({ updated: [], skipped: [] })),
   assignAgent: vi.fn(),
   bulkAssignAgent: vi.fn(),
   searchAgents: vi.fn(async () => []),
@@ -245,7 +246,8 @@ describe('Passport List ("Passport entered" only)', () => {
     })
 
     it('has Add medical slip, and Edit / Return to owner in the ⋯ menu (no Delete)', async () => {
-      await mountList()
+      // The passport team adds slips (admins cannot: the API refuses them too).
+      await mountList('/passports', 'data_entry')
 
       const row = wrapper.get('tr[data-row]')
       expect(row.text()).toContain('Add medical slip')
@@ -294,12 +296,14 @@ describe('Passport List ("Passport entered" only)', () => {
         can: { ...ENTERED.can, assign_agent: true },
       })
 
-    it('offers "Assign agent" instead of the medical slip until the agent is approved', async () => {
-      vi.mocked(listPassports).mockResolvedValue(page([withAgent('none')]))
+    it('has no single Assign agent: only "Assign agent to many passports"', async () => {
+      vi.mocked(listPassports).mockResolvedValue(
+        page([withAgent('none'), { ...withAgent('returned'), id: 52 }]),
+      )
       await mountList('/passports', 'data_entry')
 
       expect(wrapper.find('[data-slip-action="50"]').exists()).toBe(false)
-      expect(wrapper.get('[data-agent-action="50"]').text()).toContain('Assign agent')
+      expect(wrapper.find('[data-agent-action]').exists()).toBe(false)
       expect(wrapper.find('[data-bulk-agent]').exists()).toBe(true)
     })
 
@@ -411,5 +415,126 @@ describe('PassportListView: return many to their owners', () => {
 
     expect(wrapper.find('[data-select-all]').exists()).toBe(false)
     expect(wrapper.find('[data-bulk-hint]').exists()).toBe(false)
+  })
+})
+
+describe('PassportListView: undo the approved agent (Ready for Medical)', () => {
+  const APPROVED = makePassport({
+    ...ENTERED,
+    agent_status: 'approved',
+    recruitment_agent: {
+      id: 6,
+      code: 'AG-006',
+      name: 'Uttara Link',
+      rl_number: 'RL-2',
+      assigned_date: '2026-11-20',
+    },
+    agent_undo: null,
+  })
+
+  it('has no single Undo agent button: one passport is ticked and sent the same way', async () => {
+    const { bulkRequestAgentUndo } = await import('@/api/agents')
+    vi.mocked(listPassports).mockResolvedValue(page([APPROVED]) as never)
+    vi.mocked(bulkRequestAgentUndo).mockResolvedValue({
+      updated: [{ id: 50 }],
+      skipped: [],
+    } as never)
+    await mountList('/passports?tab=approved', 'data_entry')
+
+    expect(wrapper.find('[data-agent-undo="50"]').exists()).toBe(false)
+    await wrapper.get('tr[data-row] input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-bulk-undo] [data-selection-run]').trigger('click')
+    await flushPromises()
+    const textarea = wrapper.get<HTMLTextAreaElement>('[data-field="reason"] textarea')
+    await textarea.setValue('Wrong agent picked')
+    await textarea.element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+
+    expect(bulkRequestAgentUndo).toHaveBeenCalledWith([50], 'Wrong agent picked')
+    expect(wrapper.find('[data-bulk-undo]').exists()).toBe(false)
+  })
+
+  it('shows "Undo requested" and holds the medical slip while it waits', async () => {
+    vi.mocked(listPassports).mockResolvedValue(
+      page([
+        { ...APPROVED, agent_undo: { id: 9, requested_at: '2026-11-30', reason: 'Wrong' } },
+      ]) as never,
+    )
+    await mountList('/passports?tab=approved', 'data_entry')
+
+    expect(wrapper.find('[data-agent-undo-pending="50"]').exists()).toBe(true)
+    expect(wrapper.find('tr[data-row] input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slip-action="50"]').exists()).toBe(false)
+  })
+
+  it('data entry ticks many and sends them with one reason; skipped ones stay ticked', async () => {
+    const { bulkRequestAgentUndo } = await import('@/api/agents')
+    const SECOND = makePassport({ ...APPROVED, id: 51, passport_number: 'NW5000002' })
+    vi.mocked(listPassports).mockResolvedValue(page([APPROVED, SECOND]) as never)
+    vi.mocked(bulkRequestAgentUndo).mockResolvedValue({
+      updated: [{ id: 50 }],
+      skipped: [
+        { id: 51, passport_number: 'NW5000002', reason: 'The medical slip is already issued' },
+      ],
+    } as never)
+    await mountList('/passports?tab=approved', 'data_entry')
+
+    expect(wrapper.find('[data-bulk-undo-hint]').exists()).toBe(true)
+    await wrapper.get('[data-select-all]').setValue(true)
+    expect(wrapper.get('[data-bulk-undo]').text()).toContain('2 ticked')
+
+    await wrapper.get('[data-bulk-undo] [data-selection-run]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-undo-many]').text()).toContain('2 passport(s)')
+    const textarea = wrapper.get<HTMLTextAreaElement>('[data-field="reason"] textarea')
+    await textarea.setValue('Wrong agent for this batch')
+    await textarea.element.closest('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+
+    expect(bulkRequestAgentUndo).toHaveBeenCalledWith([50, 51], 'Wrong agent for this batch')
+    expect(wrapper.get('[data-bulk-undo]').text()).toContain('1 ticked')
+  })
+
+  it('has no undo tick boxes on Waiting for Agent', async () => {
+    vi.mocked(listPassports).mockResolvedValue(page([APPROVED]) as never)
+    await mountList('/passports', 'data_entry')
+
+    expect(wrapper.find('[data-bulk-undo-hint]').exists()).toBe(false)
+    expect(wrapper.find('[data-select-all]').exists()).toBe(false)
+  })
+
+  it('is not offered to the operations head', async () => {
+    vi.mocked(listPassports).mockResolvedValue(page([APPROVED]) as never)
+    await mountList('/passports?tab=approved', 'operation_head')
+    expect(wrapper.find('[data-bulk-undo-hint]').exists()).toBe(false)
+  })
+})
+
+describe('PassportListView: Search filter on the right of the tabs', () => {
+  it('shows the searches on demand, next to Waiting for Agent', async () => {
+    await mountList('/passports', 'data_entry')
+
+    const tabRow = wrapper.get('[role="tablist"]').element.parentElement!
+    expect(tabRow.querySelector('[data-filters-toggle]')?.textContent).toContain('Search filter')
+    const panel = wrapper.get('[data-filters]')
+    expect(panel.attributes('style')).toContain('display: none')
+
+    await wrapper.get('[data-filters-toggle]').trigger('click')
+    expect(panel.attributes('style') ?? '').not.toContain('display: none')
+    for (const label of [
+      'Search',
+      'Filter by reference',
+      'Filter by company',
+      'Received from',
+      'Received to',
+    ])
+      expect(panel.text()).toContain(label)
+  })
+
+  it('is open, with the count, when the page opens with searches', async () => {
+    await mountList('/passports?q=karim&received_from=2026-11-01', 'data_entry')
+
+    expect(wrapper.get('[data-filters]').attributes('style') ?? '').not.toContain('display: none')
+    expect(wrapper.get('[data-filters-count]').text()).toBe('2')
   })
 })

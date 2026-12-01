@@ -7,7 +7,27 @@ import BaseDialog from '@/components/staff/BaseDialog.vue'
  * the dialog when done; `error` shows a refusal from the API.
  */
 const open = defineModel<boolean>('open', { required: true })
-defineProps<{ title: string; busy?: boolean; error?: string | null }>()
+const props = withDefaults(
+  defineProps<{
+    title: string
+    busy?: boolean
+    error?: string | null
+    /** The reason box's example text. */
+    placeholder?: string
+    /** Shown when the reason is left empty. */
+    missingText?: string
+    /** The confirm button, and its text while saving. */
+    confirmLabel?: string
+    busyLabel?: string
+  }>(),
+  {
+    error: null,
+    placeholder: 'e.g. Amount does not match the bank slip',
+    missingText: 'Write why it is returned, so the preparer can fix it.',
+    confirmLabel: 'Return to preparer',
+    busyLabel: 'Returning…',
+  },
+)
 const emit = defineEmits<{ confirm: [reason: string] }>()
 
 const id = useId()
@@ -48,13 +68,13 @@ function submit() {
           v-model="reason"
           rows="3"
           maxlength="500"
-          placeholder="e.g. Amount does not match the bank slip"
+          :placeholder="props.placeholder"
           class="mt-1 block w-full rounded-lg border bg-white px-3 py-2.5 text-slate-900 focus:border-primary-600"
           :class="missing ? 'border-red-500' : 'border-slate-300'"
           :aria-invalid="missing ? 'true' : undefined"
         />
         <p v-if="missing" class="mt-1 text-sm text-red-700">
-          Write why it is returned, so the preparer can fix it.
+          {{ props.missingText }}
         </p>
       </div>
       <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
@@ -67,7 +87,7 @@ function submit() {
           Cancel
         </button>
         <button type="submit" class="btn btn-primary" :disabled="busy" data-action="return">
-          {{ busy ? 'Returning…' : 'Return to preparer' }}
+          {{ busy ? props.busyLabel : props.confirmLabel }}
         </button>
       </div>
     </form>

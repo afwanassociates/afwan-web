@@ -7,8 +7,15 @@ export const AGENT_ASSIGNER_ROLES: readonly Role[] = ['data_entry']
 /** Agent list, Agent Approvals: the operations head. */
 export const AGENT_MANAGER_ROLES: readonly Role[] = ['operation_head']
 
-/** The agent report (passport counts, no money): also data entry. */
-export const AGENT_REPORT_ROLES: readonly Role[] = ['operation_head', 'accounts_head', 'data_entry']
+/** The agent report (passport counts, no money): every staff role. */
+export const AGENT_REPORT_ROLES: readonly Role[] = [
+  'super_admin',
+  'admin',
+  'operation_head',
+  'accounts_head',
+  'accounts',
+  'data_entry',
+]
 
 /** Agent Changes: does a moved passport still count for the old agent? */
 export const AGENT_DECIDER_ROLES: readonly Role[] = ['accounts_head']

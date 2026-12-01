@@ -33,7 +33,8 @@ import { businessToday, daysLeft, toApiDate, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import { staffTitle } from '@/lib/pageTitle'
 import { referenceSubtitle, searchReferenceOptions } from '@/lib/referenceOptions'
-import { PASSPORT_MANAGER_ROLES, canAccessArea } from '@/lib/roles'
+import { canAccessArea } from '@/lib/roles'
+import { can } from '@/lib/permissions'
 import { STICKY_ACTIONS, TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
 import { finalStatuses, isRecordStep, statusLabel, stepResultPayload } from '@/lib/workflow'
 import { useAuthStore } from '@/stores/auth'
@@ -125,10 +126,10 @@ const previousStep = computed(() => {
   return index > 0 ? steps[index - 1]! : null
 })
 
-/** Data entry and the operations head act; everyone else only reads. */
+/** Who may record step actions (Settings → Permissions; the passport team by default). */
 const canAct = computed(() => {
   const role = auth.user?.role
-  return role !== undefined && canAccessArea(role, 'data_entry')
+  return role !== undefined && canAccessArea(role, 'data_entry') && can('steps.record')
 })
 
 /** The browser tab title is the step's name, e.g. "Visa | Staff portal | …". */
@@ -805,7 +806,7 @@ const UNDO_MS = 6000
  * Every undo (a BMET action, the flight booking or confirmation) is for
  * the operations head only; the API refuses the others.
  */
-const canUndo = computed(() => !!auth.user && PASSPORT_MANAGER_ROLES.includes(auth.user.role))
+const canUndo = computed(() => can('steps.undo'))
 
 /* ---------- Flight: booking date and one-click confirm ---------- */
 
@@ -1264,6 +1265,7 @@ function afterReturn() {
         <h1 class="sr-only" data-step-title>{{ step.label }}</h1>
         <!-- The current tab, with the same searches as the list. -->
         <button
+          v-if="can('reports.export')"
           type="button"
           class="btn btn-white text-sm"
           :disabled="isExporting || !list"

@@ -128,6 +128,12 @@ export interface PassportEntry {
     assigned_date: string
     remark: string | null
   } | null
+  /** Data entry asked to undo the approved agent: waiting for the Operations Head. */
+  agent_undo?: {
+    id: number
+    requested_at: string
+    reason: string | null
+  } | null
   /** The newest assignment, when it was returned for correction. */
   agent_return?: {
     id: number

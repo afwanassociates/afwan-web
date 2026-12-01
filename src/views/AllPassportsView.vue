@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { usePerPage } from '@/composables/usePerPage'
 import { computed, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
@@ -18,6 +19,7 @@ import { errorMessage, errorStatus } from '@/lib/errors'
 import { canAccessArea } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
+import { usePageHeading } from '@/composables/usePageHeading'
 import type { Paginated } from '@/types/auth'
 import type { CompanySummary, PassportOverview, ReferenceSummary } from '@/types/passport'
 
@@ -49,6 +51,12 @@ const OLD_KEYS = [
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+
+const HEADING = {
+  title: 'All Passports',
+  subtitle: 'Every passport in every status, including unfit. Newest entered first.',
+}
+usePageHeading(() => HEADING)
 const toast = useToast()
 
 /**
@@ -125,15 +133,21 @@ const filters = computed(() => {
 })
 type Filters = typeof filters.value
 
-const hasFilters = computed(() =>
-  Boolean(
-    filters.value.q ||
-    filters.value.reference_id ||
-    filters.value.company_id ||
-    filters.value.stage ||
-    filters.value.date,
-  ),
+/** How many searches are in use: shown on the Search filter button. */
+const searchCount = computed(
+  () =>
+    [
+      filters.value.q,
+      filters.value.reference_id,
+      filters.value.company_id,
+      filters.value.stage,
+      filters.value.date,
+    ].filter(Boolean).length,
 )
+const hasFilters = computed(() => searchCount.value > 0)
+
+/** The search fields are shown on demand (Search filter); open while any is in use. */
+const filtersOpen = ref(searchCount.value > 0)
 
 /**
  * The step status date range sent to the API: Today, This week (from Saturday) or This month
@@ -154,8 +168,9 @@ function queryWith(changes: Partial<Filters>): LocationQuery {
   const next = { ...filters.value, page: 1, ...changes }
   const query: LocationQuery = { ...route.query }
   for (const key of OLD_KEYS) delete query[key]
+  // Page 1 is the default and stays out of the URL; any other 1 (an id) is a real choice.
   const set = (key: string, value: string | number | null) => {
-    if (!value || value === 1) delete query[key]
+    if (!value || (key === 'page' && value === 1)) delete query[key]
     else query[key] = String(value)
   }
   set('q', next.q)
@@ -329,39 +344,82 @@ const inputClass =
     <!-- Overview: no step is highlighted, and no "Completed" bucket. -->
     <WorkflowStepper hide-completed />
 
-    <div class="mt-6 flex flex-wrap items-end justify-between gap-4" data-page-header>
-      <div>
-        <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">All Passports</h1>
-        <p class="mt-1 text-sm text-muted">
-          Every passport in every status, including unfit. Newest entered first.
-        </p>
-      </div>
-      <!-- Every passport with the same searches, newest first. -->
-      <button
-        type="button"
-        class="btn btn-white text-sm"
-        :disabled="isExporting || !list"
-        data-export
-        @click="exportCsv"
-      >
-        <svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
-        </svg>
-        {{ isExporting ? 'Exporting…' : 'Export CSV' }}
-      </button>
-    </div>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
     <section class="glass-card mt-6 p-4 sm:p-6" aria-label="All passports">
-      <div role="search" class="space-y-4">
+      <!-- Search filter (shows the search fields) on the left, Export CSV on the right -->
+      <div class="flex flex-wrap items-center justify-between gap-3" data-toolbar>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            class="btn btn-primary text-sm"
+            :aria-expanded="filtersOpen"
+            aria-controls="all-passports-filters"
+            data-filters-toggle
+            @click="filtersOpen = !filtersOpen"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 5h18M6 12h12M10 19h4" />
+            </svg>
+            Search filter
+            <span
+              v-if="searchCount"
+              class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
+              data-filters-count
+              >{{ searchCount }}</span
+            >
+          </button>
+          <button
+            v-if="hasFilters"
+            type="button"
+            class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
+            @click="clearFilters"
+          >
+            Clear searches
+          </button>
+        </div>
+        <!-- Every passport with the same searches, newest first. -->
+        <button
+          v-if="can('reports.export')"
+          type="button"
+          class="btn btn-white text-sm"
+          :disabled="isExporting || !list"
+          data-export
+          @click="exportCsv"
+        >
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+          </svg>
+          {{ isExporting ? 'Exporting…' : 'Export CSV' }}
+        </button>
+      </div>
+
+      <div
+        v-show="filtersOpen"
+        id="all-passports-filters"
+        role="search"
+        class="mt-4 space-y-4"
+        data-filters
+      >
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label :for="searchId" class="block text-sm font-medium text-slate-700">Search</label>
@@ -464,14 +522,6 @@ const inputClass =
             </div>
           </template>
         </div>
-        <button
-          v-if="hasFilters"
-          type="button"
-          class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-          @click="clearFilters"
-        >
-          Clear searches
-        </button>
       </div>
 
       <div class="mt-6 border-t border-stroke pt-2">

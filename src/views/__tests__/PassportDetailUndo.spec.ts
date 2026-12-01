@@ -335,3 +335,25 @@ describe('Passport page: return to the owner', () => {
     expect(wrapper.find('button[data-return-passport]').exists()).toBe(false)
   })
 })
+
+describe('Passport page: Edit passport', () => {
+  it('shows Edit passport when the API allows it (the operations head, any stage)', async () => {
+    await mountDetail(
+      { medical_slip_date: '2026-04-01', can: { update: true } } as Partial<PassportEntry>,
+      'operation_head',
+    )
+
+    const edit = wrapper.get('[data-edit-passport]')
+    expect(edit.text()).toBe('Edit passport')
+    expect(edit.attributes('href')).toBe('/data-entry/passports/20/edit')
+  })
+
+  it('has no Edit passport when the API refuses it (data entry after the medical slip)', async () => {
+    await mountDetail(
+      { medical_slip_date: '2026-04-01', can: { update: false } } as Partial<PassportEntry>,
+      'data_entry',
+    )
+
+    expect(wrapper.find('[data-edit-passport]').exists()).toBe(false)
+  })
+})

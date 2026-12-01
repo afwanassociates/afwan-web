@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import OwnerLoansView from '../OwnerLoansView.vue'
 import { deleteOwnerLoanBill, getOwnerLoans } from '@/api/accounts'
-import { httpError } from '@/test/helpers'
+import { httpError, makeUser } from '@/test/helpers'
 import type { OwnerLoan, OwnerLoanBill, OwnerLoanReport } from '@/types/accounts'
 
 vi.mock('@/api/accounts', () => ({
@@ -135,6 +137,8 @@ async function mountView() {
 const rows = () => wrapper.findAll('[data-loan]').map((r) => r.attributes('data-loan'))
 
 beforeEach(() => {
+  setActivePinia(createPinia())
+  useAuthStore().user = makeUser({ role: 'accounts' })
   vi.mocked(getOwnerLoans).mockResolvedValue(REPORT)
 })
 

@@ -10,7 +10,7 @@ import { openBillCopy } from '@/lib/billCopy'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { staffTitle } from '@/lib/pageTitle'
-import { APPROVER_ROLES } from '@/lib/roles'
+import { can } from '@/lib/permissions'
 import { TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -28,7 +28,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const toast = useToast()
 
-const isApprover = computed(() => !!auth.user && APPROVER_ROLES.includes(auth.user.role))
+const isApprover = computed(() => can('accounts.approve'))
 /** Admins approve here but have no parties or cash pages, so they get no links to them. */
 const canOpenEntries = computed(() => !!auth.user && ACCOUNTS_ROLES.includes(auth.user.role))
 const typeId = useId()

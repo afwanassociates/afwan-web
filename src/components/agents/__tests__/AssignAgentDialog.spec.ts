@@ -42,6 +42,8 @@ describe('AssignAgentDialog', () => {
     await mountDialog(makePassport({ id: 9, recruitment_agent: null, agent_status: 'none' }))
 
     expect(wrapper.text()).toContain('Assign recruitment agent')
+    // A first assignment has no remark: the agent and the date only.
+    expect(wrapper.find('[data-field="remark"]').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(assignAgent).not.toHaveBeenCalled()

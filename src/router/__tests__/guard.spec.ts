@@ -76,7 +76,7 @@ describe('router guard (real routes)', () => {
     })
   })
 
-  describe('Companies (/staff/admin/companies): the operations head only', () => {
+  describe('Companies (/staff/admin/companies): the operations head by default', () => {
     it('operation_head can open it', async () => {
       setSession('operation_head')
       await router.push('/staff/admin/companies')
@@ -195,6 +195,10 @@ describe('router guard (real routes)', () => {
       ['accounts', '/data-entry/medical?tab=unfit'],
       ['accounts', '/data-entry/passports/42'],
       ['accounts', '/staff/admin/users'],
+      // Users and Settings: the super admin's, not the admin's.
+      ['admin', '/staff/admin/users'],
+      ['admin', '/admin/settings'],
+      ['admin', '/admin/settings/countries'],
       // Add Passport to Flight is the data entry team's alone, even for admins.
       ['admin', '/data-entry/passports'],
       ['admin', '/data-entry/passports/new'],
@@ -204,7 +208,11 @@ describe('router guard (real routes)', () => {
       ['super_admin', '/data-entry/visa'],
       // References management, like Companies: the operations head only.
       ['admin', '/staff/admin/references'],
+      // Agent Approvals, Agent Changes and Manage are not the super admin's by default.
       ['super_admin', '/staff/admin/references'],
+      ['super_admin', '/staff/agents/approvals'],
+      ['super_admin', '/staff/agents/changes'],
+      ['super_admin', '/staff/agents'],
       ['data_entry', '/staff/admin/references'],
       // The operations head: passport work and its users, not accounts or the admin panel.
       ['operation_head', '/staff/data-entry'],
@@ -244,7 +252,11 @@ describe('router guard (real routes)', () => {
       ['super_admin', '/staff/admin/users'],
       ['admin', '/staff/admin'],
       ['admin', '/reports/passports'],
-      ['admin', '/staff/admin/users'],
+      // The Recruitment Agent Report: every staff role.
+      ['super_admin', '/staff/agents/report'],
+      ['admin', '/staff/agents/report'],
+      ['accounts', '/staff/agents/report'],
+      ['accounts_head', '/staff/agents/report'],
       ['data_entry', '/staff/data-entry'],
       ['accounts', '/staff/accounts'],
       ['operation_head', '/staff/operation-head'],
@@ -294,7 +306,7 @@ describe('admin settings route', () => {
     expect(router.currentRoute.value.name).toBe('forbidden')
   })
 
-  it.each(['admin', 'super_admin'] as const)('the overview opens for %s', async (role) => {
+  it.each(['super_admin'] as const)('the overview opens for %s', async (role) => {
     setSession(role)
     await router.push('/admin/settings')
 
@@ -308,7 +320,7 @@ describe('admin settings route', () => {
     expect(router.currentRoute.value.name).toBe('forbidden')
   })
 
-  it.each(['admin', 'super_admin'] as const)('opens for %s', async (role) => {
+  it.each(['super_admin'] as const)('opens for %s', async (role) => {
     setSession(role)
     await router.push('/admin/settings/countries')
 
@@ -342,7 +354,7 @@ describe('old Unfit Passports address', () => {
 
 describe('postLoginTarget', () => {
   it('uses ?redirect when the role may open it', () => {
-    expect(postLoginTarget(router, 'admin', '/staff/admin/users?page=2')).toBe(
+    expect(postLoginTarget(router, 'super_admin', '/staff/admin/users?page=2')).toBe(
       '/staff/admin/users?page=2',
     )
   })
@@ -356,5 +368,46 @@ describe('postLoginTarget', () => {
     ['nothing', undefined],
   ])('falls back to the role home for %s', (_label, redirect) => {
     expect(postLoginTarget(router, 'admin', redirect)).toEqual({ name: 'staff-admin' })
+  })
+})
+
+describe("Settings → Permissions: the user's own pages decide", () => {
+  it('opens a page given to the role, and blocks one taken away', async () => {
+    const auth = setSession('admin')
+    auth.user!.permissions = ['report.companies', 'manage.companies']
+
+    await router.push('/staff/admin/companies')
+    expect(router.currentRoute.value.name).toBe('admin-companies')
+
+    await router.push('/reports/passports')
+    expect(router.currentRoute.value.name).toBe('forbidden')
+  })
+
+  it('opens the Permissions page for the super admin only', async () => {
+    setSession('super_admin')
+    await router.push('/admin/settings/permissions')
+    expect(router.currentRoute.value.name).toBe('settings-permissions')
+
+    // Leave the page first: the same address again would not be a navigation.
+    await router.push('/')
+    setSession('admin')
+    await router.push('/admin/settings/permissions')
+    expect(router.currentRoute.value.name).toBe('forbidden')
+  })
+})
+
+describe('Settings → Permissions: the passport flow pages', () => {
+  it('blocks a step page and Medical taken away from data entry, keeping the others', async () => {
+    const auth = setSession('data_entry')
+    auth.user!.permissions = ['flow.entry_list', 'flow.add_passport', 'flow.step.calling']
+
+    await router.push('/data-entry/visa')
+    expect(router.currentRoute.value.name).toBe('forbidden')
+    await router.push('/data-entry/calling')
+    expect(router.currentRoute.value.name).toBe('step-page')
+    await router.push('/data-entry/medical')
+    expect(router.currentRoute.value.name).toBe('forbidden')
+    await router.push('/data-entry/passports')
+    expect(router.currentRoute.value.name).toBe('passports')
   })
 })

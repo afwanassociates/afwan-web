@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -277,7 +278,13 @@ const actionClass =
         <h2 class="text-lg font-bold text-primary-900">Cash Receive</h2>
         <p class="text-sm text-muted">Money received from parties and owners, as cash or a loan.</p>
       </div>
-      <button type="button" class="btn btn-accent" data-create @click="openCreate">
+      <button
+        v-if="can('accounts.prepare')"
+        type="button"
+        class="btn btn-accent"
+        data-create
+        @click="openCreate"
+      >
         New receipt
       </button>
     </div>
@@ -410,7 +417,7 @@ const actionClass =
             {{ hasFilters ? 'No receipts match these filters.' : 'No receipts yet.' }}
           </p>
           <button
-            v-if="!hasFilters"
+            v-if="!hasFilters && can('accounts.prepare')"
             type="button"
             class="btn btn-accent mt-5 text-sm"
             @click="openCreate"

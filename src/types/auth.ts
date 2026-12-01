@@ -13,6 +13,8 @@ export interface User {
   created_by: number | null
   created_at: string
   updated_at: string
+  /** The signed-in user's pages (Settings → Permissions); only on GET /api/user and login. */
+  permissions?: string[]
 }
 
 /** An entry from GET /api/roles: a role the current user may assign. */

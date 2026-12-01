@@ -12,8 +12,9 @@ import type { PassportEntry } from '@/types/passport'
 
 /**
  * The passport's recruitment agent: the approved agent, what waits for the Operations Head or was
- * returned for correction, the Assign / Change button (data entry) and the full history
- * (returned and replaced assignments included).
+ * returned for correction, the Change agent button (data entry) and the full history
+ * (returned and replaced assignments included). A first agent (and correcting a returned one)
+ * is assigned in bulk on the Passport List ("Assign agent to many passports"), not here.
  */
 const props = defineProps<{ passport: PassportEntry }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -38,15 +39,12 @@ watch(
 )
 
 const status = computed(() => props.passport.agent_status ?? 'none')
+/** Only a change of an approved agent; nothing waiting for approval. */
 const canAssign = computed(
-  () => Boolean(props.passport.can.assign_agent) && status.value !== 'pending',
-)
-const buttonLabel = computed(() =>
-  status.value === 'returned'
-    ? 'Correct and send again'
-    : props.passport.recruitment_agent
-      ? 'Change agent'
-      : 'Assign agent',
+  () =>
+    Boolean(props.passport.can.assign_agent) &&
+    status.value === 'approved' &&
+    Boolean(props.passport.recruitment_agent),
 )
 
 // Operations Head: undo the agent approval (back to waiting for approval).
@@ -105,7 +103,7 @@ const dd = 'font-medium text-ink'
           data-assign-agent
           @click="dialogOpen = true"
         >
-          {{ buttonLabel }}
+          Change agent
         </button>
         <button
           v-if="canUndo"

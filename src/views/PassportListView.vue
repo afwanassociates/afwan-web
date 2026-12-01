@@ -10,10 +10,11 @@ import PassportTable from '@/components/PassportTable.vue'
 import ReturnPassportDialog from '@/components/ReturnPassportDialog.vue'
 import SelectionActionBar from '@/components/SelectionActionBar.vue'
 import { useBulkReturn } from '@/composables/useBulkReturn'
-import AssignAgentDialog from '@/components/agents/AssignAgentDialog.vue'
 import BulkAssignAgentDialog from '@/components/agents/BulkAssignAgentDialog.vue'
-import { AGENT_ASSIGNER_ROLES } from '@/lib/agents'
-import { fetchAgentTabCounts, type AgentTabCounts } from '@/api/agents'
+import { can } from '@/lib/permissions'
+import { bulkRequestAgentUndo, fetchAgentTabCounts, type AgentTabCounts } from '@/api/agents'
+import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
+import { useToast } from '@/composables/useToast'
 import SearchSelect from '@/components/SearchSelect.vue'
 import { searchCompanies } from '@/api/companies'
 import { listPassports } from '@/api/passports'
@@ -99,15 +100,20 @@ const filters = computed<Filters>(() => ({
   page: positiveInt(route.query.page) ?? 1,
 }))
 
-const hasFilters = computed(() =>
-  Boolean(
-    filters.value.q ||
-    filters.value.reference_id ||
-    filters.value.company_id ||
-    filters.value.received_from ||
-    filters.value.received_to,
-  ),
+/** How many searches are in use: shown on the Search filter button. */
+const searchCount = computed(
+  () =>
+    [
+      filters.value.q,
+      filters.value.reference_id,
+      filters.value.company_id,
+      filters.value.received_from || filters.value.received_to,
+    ].filter(Boolean).length,
 )
+const hasFilters = computed(() => searchCount.value > 0)
+
+/** The search fields are shown on demand (Search filter, right of the tabs); open while in use. */
+const filtersOpen = ref(searchCount.value > 0)
 
 /** Builds the URL query from the current filters plus `changes`. Changing a search resets the page. */
 function queryWith(changes: Partial<Filters>): LocationQuery {
@@ -332,32 +338,77 @@ function afterSlip() {
 
 // Everything here is "Passport entered": "Add medical slip" once the recruitment agent is approved
 // (older API versions send no agent_status: no check then).
+// Not while an undo of the agent waits for the Operations Head.
 const slipAction = (entry: PassportEntry) =>
+  can('medical.slip') &&
   entry.medical_status === 'not_started' &&
-  (!entry.agent_status || entry.agent_status === 'approved')
+  (!entry.agent_status || entry.agent_status === 'approved') &&
+  !entry.agent_undo
     ? 'Add medical slip'
     : null
 
 /* ---------- recruitment agent (data entry assigns, the Operations Head approves) ---------- */
 
-const canAssignAgents = computed(() =>
-  Boolean(auth.user && AGENT_ASSIGNER_ROLES.includes(auth.user.role)),
+const canAssignAgents = computed(() => Boolean(auth.user && can('agents.assign')))
+// No single Assign agent here: data entry assigns (and corrects returned ones) in bulk,
+// "Assign agent to many passports".
+
+/* ---------- Undo the approved agent: data entry asks, the Operations Head approves ---------- */
+
+/**
+ * Ready for Medical: data entry ticks passports (one or many) and asks the Operations Head to
+ * undo their agents with one reason (before the medical slip, no request waiting).
+ */
+const canUndoAgent = (entry: PassportEntry) =>
+  can('agents.request_undo') &&
+  filters.value.tab === 'approved' &&
+  entry.agent_status === 'approved' &&
+  entry.medical_status === 'not_started' &&
+  !entry.agent_undo
+
+const toast = useToast()
+const bulkUndoEnabled = computed(
+  () => can('agents.request_undo') && filters.value.tab === 'approved',
 )
-const agentAction = (entry: PassportEntry) =>
-  entry.can.assign_agent && (entry.agent_status === 'none' || entry.agent_status === 'returned')
-    ? entry.agent_status === 'returned'
-      ? 'Correct agent'
-      : 'Assign agent'
-    : null
+const undoSelected = ref(new Set<number>())
+watch(
+  () => JSON.stringify({ ...filters.value, page: undefined }),
+  () => (undoSelected.value = new Set()),
+)
+const undoOpen = ref(false)
+const undoBusy = ref(false)
+const undoError = ref<string | null>(null)
 
-const agentOpen = ref(false)
-const agentPassport = ref<PassportEntry | null>(null)
-const bulkAgentOpen = ref(false)
-
-function openAgent(entry: PassportEntry) {
-  agentPassport.value = entry
-  agentOpen.value = true
+function askUndo() {
+  undoError.value = null
+  undoOpen.value = true
 }
+
+async function confirmUndoAgent(reason: string) {
+  if (undoBusy.value || !undoSelected.value.size) return
+  undoBusy.value = true
+  undoError.value = null
+  try {
+    const result = await bulkRequestAgentUndo([...undoSelected.value], reason)
+    undoOpen.value = false
+    if (result.updated.length)
+      toast.success(
+        `${result.updated.length} undo request(s) sent to the Operations Head. Once approved they go back to Waiting for Agent.`,
+      )
+    if (result.skipped.length)
+      toast.error(result.skipped.map((s) => `${s.passport_number}: ${s.reason}`).join(' · '))
+    // The skipped ones stay ticked, to look at.
+    undoSelected.value = new Set(result.skipped.map((s) => s.id))
+    load()
+  } catch (error) {
+    if (errorStatus(error) !== 401)
+      undoError.value = errorMessage(error, 'Could not send the undo. Please try again.')
+  } finally {
+    undoBusy.value = false
+  }
+}
+
+const bulkAgentOpen = ref(false)
 
 const rowActionClass =
   'rounded-md px-2 py-1.5 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 focus-visible:bg-primary-50'
@@ -404,51 +455,87 @@ const inputClass =
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <!-- The title and description show in the header bar; this heading is for screen readers. -->
-      <h1 class="sr-only">Passport Entry List</h1>
-      <RouterLink
-        :to="{ name: 'all-passports' }"
-        class="text-sm font-semibold text-primary-700 underline underline-offset-2"
-        data-all-link
-      >
-        View all passports ({{ workflow.summary?.step1.total_all ?? '–' }})
-      </RouterLink>
-      <div class="flex flex-wrap gap-2">
-        <button
-          v-if="canAssignAgents && filters.tab === 'none'"
-          type="button"
-          class="btn btn-primary"
-          data-bulk-agent
-          @click="bulkAgentOpen = true"
-        >
-          Assign agent to many
-        </button>
-        <RouterLink :to="{ name: 'passport-new' }" class="btn btn-accent btn-icon">
-          Add passport <ArrowIcon />
-        </RouterLink>
-      </div>
-    </div>
+    <!-- The title and description show in the header bar; this heading is for screen readers. -->
+    <h1 class="sr-only">Passport Entry List</h1>
 
-    <section class="glass-card mt-6 p-4 sm:p-6" aria-labelledby="passport-list-heading">
+    <section class="glass-card p-4 sm:p-6" aria-labelledby="passport-list-heading">
       <h2 id="passport-list-heading" class="sr-only">Passport entries</h2>
 
-      <!-- Tabs: passports without an approved agent, and agent by agent -->
-      <div class="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Recruitment agent">
-        <button
-          v-for="t in TABS"
-          :key="t.key"
-          type="button"
-          role="tab"
-          class="rounded-full px-4 py-2 text-sm font-semibold"
-          :class="tabClass(filters.tab === t.key)"
-          :aria-selected="filters.tab === t.key"
-          :data-tab="t.key"
-          @click="setTab(t.key)"
-        >
-          {{ t.label }}
-          <span v-if="counts" class="ml-1 tabular-nums" data-tab-count>({{ counts[t.key] }})</span>
-        </button>
+      <!-- Tabs (Waiting for Agent, Ready for Medical) on the left; Search filter, Assign agent
+           to many and Add passport (last) on the right -->
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap gap-2" role="tablist" aria-label="Recruitment agent">
+          <button
+            v-for="t in TABS"
+            :key="t.key"
+            type="button"
+            role="tab"
+            class="rounded-full px-4 py-2 text-sm font-semibold"
+            :class="tabClass(filters.tab === t.key)"
+            :aria-selected="filters.tab === t.key"
+            :data-tab="t.key"
+            @click="setTab(t.key)"
+          >
+            {{ t.label }}
+            <span v-if="counts" class="ml-1 tabular-nums" data-tab-count
+              >({{ counts[t.key] }})</span
+            >
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            v-if="hasFilters"
+            type="button"
+            class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
+            @click="clearFilters"
+          >
+            Clear searches
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary text-sm"
+            :aria-expanded="filtersOpen"
+            aria-controls="passport-list-filters"
+            data-filters-toggle
+            @click="filtersOpen = !filtersOpen"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 5h18M6 12h12M10 19h4" />
+            </svg>
+            Search filter
+            <span
+              v-if="searchCount"
+              class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
+              data-filters-count
+              >{{ searchCount }}</span
+            >
+          </button>
+          <button
+            v-if="canAssignAgents && filters.tab === 'none'"
+            type="button"
+            class="btn btn-primary text-sm"
+            data-bulk-agent
+            @click="bulkAgentOpen = true"
+          >
+            Assign agent to many
+          </button>
+          <RouterLink
+            :to="{ name: 'passport-new' }"
+            class="btn btn-accent btn-icon text-sm"
+            data-add-passport
+          >
+            Add passport <ArrowIcon />
+          </RouterLink>
+        </div>
       </div>
 
       <!-- Ready for Medical: the agent cards (all agents, or one) -->
@@ -459,8 +546,14 @@ const inputClass =
         class="mb-5"
       />
 
-      <!-- Search and filters -->
-      <div role="search" class="space-y-4">
+      <!-- Search and filters (shown with the Search filter button) -->
+      <div
+        v-show="filtersOpen"
+        id="passport-list-filters"
+        role="search"
+        class="mb-5 space-y-4 rounded-xl bg-surface p-4"
+        data-filters
+      >
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label :for="searchId" class="block text-sm font-medium text-slate-700">Search</label>
@@ -529,18 +622,9 @@ const inputClass =
             />
           </div>
         </div>
-
-        <button
-          v-if="hasFilters"
-          type="button"
-          class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-          @click="clearFilters"
-        >
-          Clear searches
-        </button>
       </div>
 
-      <div class="mt-6 border-t border-stroke pt-2" :aria-busy="isLoading">
+      <div class="border-t border-stroke pt-2" :aria-busy="isLoading">
         <!-- Error -->
         <div v-if="loadError" role="alert" class="space-y-4 py-10 text-center">
           <p class="text-red-700">{{ loadError }}</p>
@@ -607,6 +691,20 @@ const inputClass =
         </div>
 
         <div v-else :class="{ 'opacity-60 transition-opacity': isLoading }">
+          <div v-if="bulkUndoEnabled" class="mb-3">
+            <SelectionActionBar
+              v-if="undoSelected.size > 0"
+              :count="undoSelected.size"
+              label="Undo agent (send for approval)"
+              danger
+              data-bulk-undo
+              @run="askUndo"
+              @clear="undoSelected = new Set()"
+            />
+            <p v-else class="text-xs text-muted" data-bulk-undo-hint>
+              Tick passports to ask the Operations Head to undo their agents together.
+            </p>
+          </div>
           <div v-if="bulkReturn.enabled.value" class="mb-3">
             <SelectionActionBar
               v-if="bulkReturn.selected.value.size > 0"
@@ -631,22 +729,30 @@ const inputClass =
             "
             split-name-number
             show-entry-no
-            :selected="bulkReturn.enabled.value ? bulkReturn.selected.value : null"
-            :selectable="bulkReturn.selectable"
-            @update:selected="bulkReturn.selected.value = $event"
+            :selected="
+              bulkReturn.enabled.value
+                ? bulkReturn.selected.value
+                : bulkUndoEnabled
+                  ? undoSelected
+                  : null
+            "
+            :selectable="bulkReturn.enabled.value ? bulkReturn.selectable : canUndoAgent"
+            @update:selected="
+              bulkReturn.enabled.value
+                ? (bulkReturn.selected.value = $event)
+                : (undoSelected = $event)
+            "
             @return="askReturn"
           >
             <template #extra-actions="{ entry }">
-              <button
-                v-if="agentAction(entry)"
-                type="button"
-                :class="[rowActionClass, 'bg-accent-100 text-primary-900 hover:bg-accent-200']"
-                :data-agent-action="entry.id"
-                @click="openAgent(entry)"
+              <span
+                v-if="entry.agent_undo"
+                class="rounded-md bg-amber-100 px-2 py-1.5 text-xs font-semibold whitespace-nowrap text-amber-900"
+                :title="entry.agent_undo.reason ?? undefined"
+                :data-agent-undo-pending="entry.id"
               >
-                {{ agentAction(entry)
-                }}<span class="sr-only"> for passport {{ entry.passport_number }}</span>
-              </button>
+                Undo requested
+              </span>
               <button
                 v-if="slipAction(entry)"
                 type="button"
@@ -706,7 +812,23 @@ const inputClass =
       @saved="afterSlip"
     />
 
-    <AssignAgentDialog v-model:open="agentOpen" :passport="agentPassport" @saved="load" />
+    <ReturnReasonDialog
+      v-model:open="undoOpen"
+      title="Undo recruitment agent"
+      :busy="undoBusy"
+      :error="undoError"
+      placeholder="e.g. Wrong agent picked"
+      missing-text="Write why the agent should be undone."
+      confirm-label="Send for approval"
+      busy-label="Sending…"
+      @confirm="confirmUndoAgent"
+    >
+      <p class="text-sm" data-undo-many>
+        <strong>{{ undoSelected.size }}</strong> passport(s), one reason for all. The Operations
+        Head approves the undo; the passports then go back to Waiting for Agent.
+      </p>
+    </ReturnReasonDialog>
+
     <BulkAssignAgentDialog v-model:open="bulkAgentOpen" @saved="load" />
 
     <ReturnPassportDialog

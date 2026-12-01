@@ -31,7 +31,7 @@ import { useToast } from '@/composables/useToast'
 import { businessToday, daysLeft, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { useDateRules } from '@/lib/dateRules'
-import { isMedicalAdmin } from '@/lib/medical'
+import { can } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
 import type { PassportEntry, PassportHistoryEvent } from '@/types/passport'
@@ -102,7 +102,7 @@ type EarlyUndo = { kind: 'agent' | 'mark' | 'slip' | 'result'; label: string; te
 
 const earlyUndo = computed<EarlyUndo | null>(() => {
   const p = passport.value
-  if (!p || p.returned || !isMedicalAdmin(auth.user?.role)) return null
+  if (!p || p.returned) return null
   if (Object.values(stepHistory.value).some((records) => records.length > 0)) return null
   // Before the medical slip: undo the agent approval (back to waiting for approval).
   if (p.can.undo_agent_approval)
@@ -111,13 +111,13 @@ const earlyUndo = computed<EarlyUndo | null>(() => {
       label: 'Undo agent approval',
       text: `Undo the approval of ${p.recruitment_agent?.name ?? 'the agent'}? It goes back to Waiting for approval: approve it again, or return it to data entry to choose another agent. The passport can't go to Medical until an agent is approved. This stays in the agent history.`,
     }
-  if (p.medical_status === 'pending')
+  if (p.medical_status === 'pending' && can('steps.undo'))
     return {
       kind: 'slip',
       label: 'Back to Passport Entry',
       text: 'Send this passport back to the Passport Entry list? The medical slip, medical date and medical centre are cleared; add a new slip to send it to Medical again.',
     }
-  if (p.entry_mode)
+  if (p.entry_mode && can('steps.undo'))
     return {
       kind: 'mark',
       label: 'Undo Online mark',
@@ -202,7 +202,8 @@ const medicalDaysLeft = computed(() => {
  */
 const medicalAction = computed(() => {
   const p = passport.value
-  if (!p?.can.record_medical || p.medical_status !== 'not_started') return null
+  if (!p?.can.record_medical || !can('medical.slip') || p.medical_status !== 'not_started')
+    return null
   return { label: 'Add medical slip', class: 'btn-accent' }
 })
 
@@ -275,7 +276,7 @@ const stepActions = computed<Record<string, StepButton[]>>(() => {
   const p = passport.value
   const out: Record<string, StepButton[]> = {}
   if (!p || p.returned) return out
-  const isHead = isMedicalAdmin(auth.user?.role)
+  const isHead = can('steps.undo')
   for (const [key, records] of Object.entries(stepHistory.value)) {
     const latest = records[0]
     if (!latest) continue
@@ -412,7 +413,7 @@ async function confirmStepUndo() {
  */
 const canRetest = computed(() => {
   const p = passport.value
-  if (!p || p.returned || !p.current_medical || !isMedicalAdmin(auth.user?.role)) return false
+  if (!p || p.returned || !p.current_medical || !can('medical.retest')) return false
   return !Object.values(stepHistory.value).some((records) => records.length > 0)
 })
 const retestOpen = ref(false)
@@ -468,6 +469,16 @@ const dd = 'font-medium text-ink'
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <!-- Data entry until the medical slip; after that only the Operations Head (to fix
+               a mistake), at any stage. -->
+          <RouterLink
+            v-if="passport.can.update"
+            :to="{ name: 'passport-edit', params: { id: passport.id } }"
+            class="btn btn-white text-sm"
+            data-edit-passport
+          >
+            Edit passport
+          </RouterLink>
           <button
             v-if="medicalAction"
             type="button"

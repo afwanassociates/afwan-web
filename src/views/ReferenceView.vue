@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { usePerPage } from '@/composables/usePerPage'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -192,6 +193,7 @@ const th = 'py-3 pr-4 font-semibold'
       <div class="mt-6 flex flex-wrap items-end justify-between gap-4" data-passports-header>
         <h2 id="passports-heading" class="text-lg font-semibold text-ink">Passports</h2>
         <button
+          v-if="can('reports.export')"
           type="button"
           class="btn btn-white text-sm"
           :disabled="isExporting || !list || list.data.length === 0"

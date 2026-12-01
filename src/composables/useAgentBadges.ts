@@ -1,13 +1,18 @@
 import { ref } from 'vue'
-import { fetchAgentApprovalCount, fetchAgentChangeCount } from '@/api/agents'
+import {
+  fetchAgentApprovalCount,
+  fetchAgentChangeCount,
+  fetchAgentUndoRequestCount,
+} from '@/api/agents'
 import { useAuthStore } from '@/stores/auth'
-import { AGENT_DECIDER_ROLES, AGENT_MANAGER_ROLES } from '@/lib/agents'
+import { canOpenPage } from '@/lib/permissions'
 
 /**
- * The menu badges (shared module state): agent assignments waiting for the Operations Head,
- * and agent changes waiting for the Accounts Head.
+ * The menu badges (shared module state): agent assignments and agent undo requests waiting for
+ * the Operations Head, and agent changes waiting for the Accounts Head.
  */
 const approvals = ref<number | null>(null)
+const undoRequests = ref<number | null>(null)
 const changes = ref<number | null>(null)
 let requestId = 0
 
@@ -17,11 +22,17 @@ export function useAgentBadges() {
     if (!role) return
     const id = ++requestId
     try {
-      if (AGENT_MANAGER_ROLES.includes(role)) {
-        const count = await fetchAgentApprovalCount()
-        if (id === requestId) approvals.value = count
+      if (canOpenPage(role, 'agents.approvals')) {
+        const [count, undo] = await Promise.all([
+          fetchAgentApprovalCount(),
+          fetchAgentUndoRequestCount().catch(() => 0),
+        ])
+        if (id === requestId) {
+          approvals.value = count
+          undoRequests.value = undo
+        }
       }
-      if (AGENT_DECIDER_ROLES.includes(role)) {
+      if (canOpenPage(role, 'agents.changes')) {
         const count = await fetchAgentChangeCount()
         if (id === requestId) changes.value = count
       }
@@ -30,5 +41,5 @@ export function useAgentBadges() {
     }
   }
 
-  return { approvals, changes, refresh }
+  return { approvals, undoRequests, changes, refresh }
 }

@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import SearchSelect from '@/components/SearchSelect.vue'
 import MedicalView from '../MedicalView.vue'
 import PassportListView from '../PassportListView.vue'
 import { listPassports } from '@/api/passports'
@@ -149,19 +148,7 @@ describe('"Add medical slip" in the Passport list', () => {
   }
   const slipForm = () =>
     wrapper.findAll('form').find((f) => f.find('[data-field="medical_slip_date"]').exists())!
-  /** Fills the required medical date and picks the medical center. */
-  async function fillDateAndCenter(medicalDate = '2026-10-06') {
-    await slipForm().get('[data-field="medical_date"] input').setValue(medicalDate)
-    await slipForm().get('[data-field="medical_center"] input').trigger('click')
-    await flushPromises()
-    await wrapper
-      .findAll('[role="option"]')
-      .find((o) => o.text().includes('Meem Medical Center'))!
-      .trigger('mousedown')
-    await flushPromises()
-  }
-
-  it('has no Medical slip no field (only the date and the medical center)', async () => {
+  it('has no Medical slip no field', async () => {
     vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
     await mountAt('/passports')
     await openSlipModal()
@@ -197,15 +184,11 @@ describe('"Add medical slip" in the Passport list', () => {
     await openSlipModal()
 
     await slipForm().get('[data-field="medical_slip_date"] input').setValue('2026-10-05')
-    await fillDateAndCenter()
     await slipForm().trigger('submit')
     await flushPromises()
 
-    expect(updateMedicalSlip).toHaveBeenCalledWith(50, {
-      medical_slip_date: '2026-10-05',
-      medical_center_id: 3,
-      medical_date: '2026-10-06',
-    })
+    // Only the slip date: the medical date and center are entered in step 1 of Fit.
+    expect(updateMedicalSlip).toHaveBeenCalledWith(50, { medical_slip_date: '2026-10-05' })
     expect(listPassports).toHaveBeenCalledTimes(2)
     expect(listPassports).toHaveBeenLastCalledWith(expect.objectContaining({ stage: 'passport' }))
     expect(wrapper.find('[data-slip-action="50"]').exists()).toBe(false)
@@ -215,31 +198,16 @@ describe('"Add medical slip" in the Passport list', () => {
     expect(useToast().toasts.value.map((t) => t.message)).toContain('Moved to Medical Pending')
   })
 
-  it('requires the medical date (never in the future) and the medical center', async () => {
-    const { addDays, businessToday } = await import('@/lib/dates')
+  it('asks only for the slip date: no medical date or medical center', async () => {
     vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
     await mountAt('/passports')
     await openSlipModal()
 
-    // Order: slip date, medical date, medical center.
     const fields = slipForm()
       .findAll('[data-field]')
       .map((f) => f.attributes('data-field'))
-    expect(fields).toEqual(['medical_slip_date', 'medical_date', 'medical_center'])
-
-    await slipForm().get('[data-field="medical_slip_date"] input').setValue('2026-10-05')
-    await slipForm().trigger('submit')
-    await flushPromises()
-    expect(slipForm().text()).toContain('Enter the medical date.')
-    expect(slipForm().text()).toContain('Choose the medical center.')
-
-    const dateInput = slipForm().get('[data-field="medical_date"] input')
-    expect(dateInput.attributes('max')).toBe(businessToday())
-    await dateInput.setValue(addDays(businessToday(), 1))
-    await slipForm().trigger('submit')
-    await flushPromises()
-    expect(slipForm().text()).toContain('The medical date cannot be in the future.')
-    expect(updateMedicalSlip).not.toHaveBeenCalled()
+    expect(fields).toEqual(['medical_slip_date'])
+    expect(slipForm().text()).not.toContain('Medical center')
   })
 
   it('keeps the dialog open with the server error on 422', async () => {
@@ -251,7 +219,6 @@ describe('"Add medical slip" in the Passport list', () => {
     await openSlipModal()
 
     await slipForm().get('[data-field="medical_slip_date"] input').setValue('2026-10-05')
-    await fillDateAndCenter()
     await slipForm().trigger('submit')
     await flushPromises()
 
@@ -271,19 +238,5 @@ describe('the Medical page keeps its tabs', () => {
       'Expired',
       'Unfit',
     ])
-  })
-})
-
-describe('"Add new medical center" in the slip modal', () => {
-  it.each(['data_entry', 'operation_head'] as const)('is offered to %s', async (role) => {
-    vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
-    await mountAt('/passports', role)
-    await wrapper.get('[data-slip-action="50"]').trigger('click')
-    await flushPromises()
-
-    const center = wrapper
-      .findAllComponents(SearchSelect)
-      .find((s) => s.attributes('data-field') === 'medical_center')!
-    expect((center.props() as { addLabel?: string }).addLabel).toBe('Add new medical center')
   })
 })

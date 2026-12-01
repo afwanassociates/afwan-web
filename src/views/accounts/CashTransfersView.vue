@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -215,7 +216,13 @@ const actionClass =
   <div>
     <div class="flex flex-wrap items-end justify-between gap-4">
       <h2 class="text-lg font-bold text-primary-900">Deposit / Withdrawal</h2>
-      <button type="button" class="btn btn-accent" data-create @click="openCreate">
+      <button
+        v-if="can('accounts.prepare')"
+        type="button"
+        class="btn btn-accent"
+        data-create
+        @click="openCreate"
+      >
         New deposit / withdrawal
       </button>
     </div>
@@ -325,7 +332,7 @@ const actionClass =
             {{ hasFilters ? 'No transfers match these filters.' : 'No transfers yet.' }}
           </p>
           <button
-            v-if="!hasFilters"
+            v-if="!hasFilters && can('accounts.prepare')"
             type="button"
             class="btn btn-accent mt-5 text-sm"
             @click="openCreate"

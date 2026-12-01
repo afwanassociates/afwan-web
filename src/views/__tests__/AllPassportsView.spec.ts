@@ -122,14 +122,52 @@ const filterSelect = (label: string) =>
     .find((c) => (c.props() as Record<string, unknown>).label === label)!
 
 describe('All Passports (read-only overview)', () => {
+  it('filters by company id 1 and reference id 1 (they used to be dropped like page 1)', async () => {
+    await mountPage()
+
+    filterSelect('Filter by company').vm.$emit('update:modelValue', { id: 1, name: 'Sunway' })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ company_id: '1' })
+    expect(lastFilters()).toEqual(expect.objectContaining({ company_id: 1 }))
+
+    filterSelect('Filter by reference').vm.$emit('update:modelValue', { id: 1, name: 'Ref One' })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ company_id: '1', reference_id: '1' })
+    expect(lastFilters()).toEqual(expect.objectContaining({ company_id: 1, reference_id: 1 }))
+  })
+
   describe('Export CSV', () => {
-    it('sits in the page header, outside the card', async () => {
+    it('sits on the right of the Search filter button; the title is in the header bar', async () => {
+      const { pageHeading } = await import('@/composables/usePageHeading')
       await mountPage()
 
-      const header = wrapper.get('[data-page-header]')
-      expect(header.find('h1').text()).toBe('All Passports')
-      expect(header.find('button[data-export]').text()).toContain('Export CSV')
-      expect(wrapper.get('section.glass-card').find('[data-export]').exists()).toBe(false)
+      expect(pageHeading.value).toEqual({
+        title: 'All Passports',
+        subtitle: 'Every passport in every status, including unfit. Newest entered first.',
+      })
+      expect(wrapper.get('h1').classes()).toContain('sr-only')
+      const toolbar = wrapper.get('[data-toolbar]')
+      const buttons = toolbar.findAll('button')
+      expect(buttons[0]!.text()).toContain('Search filter')
+      expect(buttons[buttons.length - 1]!.text()).toContain('Export CSV')
+    })
+
+    it('shows the search fields on demand, open while a search is in use', async () => {
+      await mountPage()
+
+      const panel = wrapper.get('[data-filters]')
+      expect(panel.attributes('style')).toContain('display: none')
+      await wrapper.get('[data-filters-toggle]').trigger('click')
+      expect(panel.attributes('style') ?? '').not.toContain('display: none')
+      expect(panel.text()).toContain('Filter by reference')
+      expect(panel.text()).toContain('Filter by company')
+      expect(panel.text()).toContain('Step')
+      expect(panel.text()).toContain('Date')
+      wrapper.unmount()
+
+      await mountPage('data_entry', '/all-passports?q=rahim&company_id=3')
+      expect(wrapper.get('[data-filters]').attributes('style') ?? '').not.toContain('display: none')
+      expect(wrapper.get('[data-filters-count]').text()).toBe('2')
     })
 
     it('downloads every passport with the current searches (accounts too)', async () => {
@@ -228,7 +266,6 @@ describe('All Passports (read-only overview)', () => {
     expect(bar.find('[aria-current]').exists()).toBe(false)
     expect(wrapper.find('input[type="search"]').exists()).toBe(true)
     expect(wrapper.find('nav[aria-label="Pagination"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('Every passport in every status, including unfit.')
   })
 
   it('has the overview columns, without Country, Passport expiry, Medical or Stage', async () => {

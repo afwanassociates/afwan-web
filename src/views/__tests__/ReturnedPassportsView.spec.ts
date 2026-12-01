@@ -41,10 +41,14 @@ function row(canUndo: boolean): ReturnedPassport {
   }
 }
 
-const page = (data: ReturnedPassport[]) => ({
+const page = (
+  data: ReturnedPassport[],
+  referenceCounts: { reference_id: number | null; count: number }[] = [],
+) => ({
   data,
   links: { first: null, last: null, prev: null, next: null },
   meta: {
+    reference_counts: referenceCounts,
     current_page: 1,
     last_page: 1,
     per_page: 15,
@@ -56,7 +60,12 @@ const page = (data: ReturnedPassport[]) => ({
 
 let wrapper: VueWrapper
 
-async function mountAs(role: Role, canUndo: boolean, rows?: ReturnedPassport[]) {
+async function mountAs(
+  role: Role,
+  canUndo: boolean,
+  rows?: ReturnedPassport[],
+  path = '/returned',
+) {
   vi.mocked(listReturnedPassports).mockResolvedValue(page(rows ?? [row(canUndo)]) as never)
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -69,7 +78,7 @@ async function mountAs(role: Role, canUndo: boolean, rows?: ReturnedPassport[]) 
       { path: '/passports/:id', name: 'passport-detail', component: Empty },
     ],
   })
-  await router.push('/returned')
+  await router.push(path)
   wrapper = mount(
     { template: '<RouterView />' },
     { global: { plugins: [pinia, router] }, attachTo: document.body },
@@ -88,7 +97,6 @@ describe('Returned Passports', () => {
     for (const value of [
       'KARIM MIAH',
       'NW1234567',
-      'Abdul Agency',
       'Gulf Builders',
       'Visa',
       '28-10-2026',
@@ -98,6 +106,8 @@ describe('Returned Passports', () => {
       'Head One',
     ])
       expect(text).toContain(value)
+    // The reference is the heading row above its passports.
+    expect(wrapper.get('[data-reference-group="4"]').text()).toContain('Abdul Agency')
     expect(wrapper.find('button[data-undo-return]').exists()).toBe(false)
     // Accounts cannot open the passport page.
     expect(wrapper.get('tr[data-row]').find('a').exists()).toBe(false)
@@ -164,5 +174,118 @@ describe('Returned Passports: undo many', () => {
 
     expect(wrapper.find('[data-select-all]').exists()).toBe(false)
     expect(wrapper.find('[data-select-row]').exists()).toBe(false)
+  })
+
+  it('puts the title in the header bar, Search filter on the left and Export CSV on the right', async () => {
+    const { pageHeading } = await import('@/composables/usePageHeading')
+    await mountAs('data_entry', false)
+
+    expect(pageHeading.value).toEqual({
+      title: 'Returned Passports',
+      subtitle: 'Passports handed back to their owners. Newest return first.',
+    })
+    const buttons = wrapper.get('[data-toolbar]').findAll('button')
+    expect(buttons[0]!.text()).toContain('Search filter')
+    expect(buttons[buttons.length - 1]!.text()).toContain('Export CSV')
+
+    const panel = wrapper.get('[data-filters]')
+    expect(panel.attributes('style')).toContain('display: none')
+    await wrapper.get('[data-filters-toggle]').trigger('click')
+    expect(panel.attributes('style') ?? '').not.toContain('display: none')
+    for (const label of ['Search', 'Filter by company', 'Filter by reference', 'Returned from'])
+      expect(panel.text()).toContain(label)
+  })
+
+  it('lists reference-wise: one heading per reference with its count', async () => {
+    const shamim = { id: 7, name: 'Shamim Ahmed' }
+    const rows = [
+      { ...row(false), id: 1, reference: { id: 4, name: 'Abdul Agency' } },
+      { ...row(false), id: 2, reference: shamim, passport: { ...row(false).passport, id: 21 } },
+      { ...row(false), id: 3, reference: shamim, passport: { ...row(false).passport, id: 22 } },
+      { ...row(false), id: 4, reference: null, passport: { ...row(false).passport, id: 23 } },
+    ] as ReturnedPassport[]
+    vi.mocked(listReturnedPassports).mockResolvedValue(
+      page(rows, [
+        { reference_id: 4, count: 1 },
+        { reference_id: 7, count: 5 },
+        { reference_id: null, count: 1 },
+      ]) as never,
+    )
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useAuthStore().user = makeUser({ role: 'data_entry' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/returned', name: 'returned-passports', component: ReturnedPassportsView },
+        { path: '/passports/:id', name: 'passport-detail', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/returned')
+    wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [pinia, router] } })
+    await flushPromises()
+
+    const groups = wrapper.findAll('[data-reference-group]').map((g) => g.text())
+    expect(groups).toHaveLength(3)
+    expect(groups[0]).toMatch(/Abdul Agency\s*1 returned/)
+    expect(groups[1]).toMatch(/Shamim Ahmed\s*5 returned/)
+    expect(groups[2]).toMatch(/No reference\s*1 returned/)
+    expect(wrapper.findAll('tr[data-row]')).toHaveLength(4)
+  })
+
+  it('shows the chosen company and reference when the page opens with them (reload, Back, a link)', async () => {
+    await mountAs('data_entry', false, undefined, '/returned?company_id=5&reference_id=4')
+
+    expect(listReturnedPassports).toHaveBeenLastCalledWith(
+      expect.objectContaining({ company_id: 5, reference_id: 4 }),
+    )
+    expect(wrapper.get<HTMLInputElement>('[data-company-filter] input').element.value).toBe(
+      'Gulf Builders',
+    )
+    expect(wrapper.get<HTMLInputElement>('[data-reference-filter] input').element.value).toBe(
+      'Abdul Agency',
+    )
+    expect(wrapper.get('[data-filters-count]').text()).toBe('2')
+  })
+
+  it('finds the company name with the lookup when no row is listed', async () => {
+    const { searchCompanies } = await import('@/api/companies')
+    vi.mocked(searchCompanies).mockResolvedValueOnce([
+      { id: 9, name: 'Sunway Construction' } as never,
+    ])
+    await mountAs('data_entry', false, [], '/returned?company_id=9')
+
+    expect(wrapper.get<HTMLInputElement>('[data-company-filter] input').element.value).toBe(
+      'Sunway Construction',
+    )
+  })
+
+  it('says when "Returned to" is before "Returned from", without asking the server', async () => {
+    await mountAs(
+      'data_entry',
+      false,
+      undefined,
+      '/returned?date_from=2026-11-20&date_to=2026-11-10',
+    )
+
+    expect(wrapper.get('[data-date-error]').text()).toContain(
+      'The "Returned to" date must be on or after the "Returned from" date.',
+    )
+    expect(listReturnedPassports).not.toHaveBeenCalled()
+  })
+
+  it('filters by company id 1 (Sunway; it used to be dropped like page 1)', async () => {
+    const { default: SearchSelect } = await import('@/components/SearchSelect.vue')
+    await mountAs('data_entry', false)
+
+    const company = wrapper
+      .findAllComponents(SearchSelect)
+      .find((c) => (c.props() as Record<string, unknown>).label === 'Filter by company')!
+    company.vm.$emit('update:modelValue', { id: 1, name: 'Sunway Construction Sdn Bhd' })
+    await flushPromises()
+
+    expect(listReturnedPassports).toHaveBeenLastCalledWith(
+      expect.objectContaining({ company_id: 1, page: 1 }),
+    )
   })
 })

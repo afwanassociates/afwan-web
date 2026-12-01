@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ListPager from '@/components/accounts/ListPager.vue'
@@ -191,6 +192,7 @@ const inputClass =
         </p>
       </div>
       <button
+        v-if="can('reports.export')"
         type="button"
         class="rounded-full px-4 py-2 text-sm font-semibold text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50 disabled:opacity-50"
         :disabled="isExporting || !totals?.count"

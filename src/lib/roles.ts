@@ -49,7 +49,8 @@ export const ROLES: Record<Role, RoleConfig> = {
     slug: 'admin',
     routeName: 'staff-admin',
     areas: ['admin'],
-    manages: ['accounts_head', 'operation_head', 'accounts', 'data_entry'],
+    // Users are the super admin's (and each head's own team), not the admin's.
+    manages: [],
   },
   accounts_head: {
     rank: 60,
@@ -107,8 +108,8 @@ export const PASSPORT_MANAGER_ROLES: readonly Role[] = ['operation_head']
 /** Roles that delete an unused party or owner on Party / Owner (UserRole::partyDeleters()). */
 export const PARTY_DELETER_ROLES: readonly Role[] = ['accounts_head']
 
-/** Roles that may open the admin settings (countries and defaults). */
-export const SETTINGS_ROLES: readonly Role[] = ['admin', 'super_admin']
+/** Roles that may open the settings (countries and defaults): the super admin only. */
+export const SETTINGS_ROLES: readonly Role[] = ['super_admin']
 
 /** Roles that manage at least one other role (the Users page). */
 export const USER_MANAGER_ROLES: readonly Role[] = ROLE_LIST.filter(

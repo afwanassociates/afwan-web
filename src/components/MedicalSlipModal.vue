@@ -1,23 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
-import QuickAddModal, { type QuickAddValues } from '@/components/QuickAddModal.vue'
-import SearchSelect from '@/components/SearchSelect.vue'
 import { updateMedicalSlip } from '@/api/medical'
-import { createMedicalCenter, searchMedicalCenters } from '@/api/medicalCenters'
 import { useToast } from '@/composables/useToast'
-import { businessToday, toApiDate, toDisplayDate } from '@/lib/dates'
+import { toApiDate, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
-import { PASSPORT_ROLES } from '@/lib/roles'
-import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
-import type { MedicalCenterSummary } from '@/types/medical'
 import type { PassportEntry } from '@/types/passport'
 
 /**
- * Adds or edits a passport's medical slip ("MYGRAM"): slip date, medical date (today or
- * earlier) and medical centre, all required. Saving the slip date
- * moves a "not started" passport into Medical → Pending.
+ * Adds or edits a passport's medical slip ("MYGRAM"): only the slip date (required). Saving
+ * it moves a "not started" passport into Medical → Pending. The medical date and centre are
+ * entered later, in step 1 of "Mark as FIT"; editing the slip leaves them as they are.
  */
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -28,16 +22,11 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [passport: PassportEntry] }>()
 
 const toast = useToast()
-const auth = useAuthStore()
 const workflow = useWorkflowStore()
 
 const dateId = useId()
-const medicalDateId = useId()
-const today = ref(businessToday())
 
 const slipDate = ref('')
-const medicalDate = ref('')
-const center = ref<MedicalCenterSummary | null>(null)
 const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
 const isSaving = ref(false)
@@ -61,36 +50,11 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   const slip = props.passport?.medical_slip
   slipDate.value = slip?.date ?? ''
-  medicalDate.value = props.passport?.medical_date ?? ''
-  today.value = businessToday()
-  center.value = slip?.medical_center ?? null
   errors.value = {}
   banner.value = null
 })
 
 watch(slipDate, () => delete errors.value.medical_slip_date)
-watch(medicalDate, () => delete errors.value.medical_date)
-watch(center, () => delete errors.value.medical_center_id)
-
-/* ---------- Medical centre (admins may add a new one) ---------- */
-
-const fetchCenters = (q: string) => searchMedicalCenters(q)
-/** Data entry and the operations head add a centre here; only the head manages the list. */
-const canAddCenter = computed(() => !!auth.user && PASSPORT_ROLES.includes(auth.user.role))
-const centerModalOpen = ref(false)
-const centerQuery = ref('')
-
-function openCenterModal(query: string) {
-  centerQuery.value = query
-  centerModalOpen.value = true
-}
-
-const saveCenter = (values: QuickAddValues) => createMedicalCenter(values.name)
-
-function onCenterAdded(item: MedicalCenterSummary) {
-  center.value = item
-  toast.success(`Medical center “${item.name}” added.`)
-}
 
 /* ---------- Saving ---------- */
 
@@ -98,11 +62,6 @@ function validate(): boolean {
   const e: Record<string, string> = {}
   if (!slipDate.value) e.medical_slip_date = 'Enter the medical slip date.'
   else if (!toApiDate(slipDate.value)) e.medical_slip_date = 'Enter a valid date.'
-  const medical = toApiDate(medicalDate.value)
-  if (!medicalDate.value) e.medical_date = 'Enter the medical date.'
-  else if (!medical) e.medical_date = 'Enter a valid date.'
-  else if (medical > businessToday()) e.medical_date = 'The medical date cannot be in the future.'
-  if (!center.value) e.medical_center_id = 'Choose the medical center.'
   errors.value = e
   return Object.keys(e).length === 0
 }
@@ -116,8 +75,6 @@ async function save() {
   try {
     const updated = await updateMedicalSlip(passport.id, {
       medical_slip_date: toApiDate(slipDate.value),
-      medical_center_id: center.value?.id ?? null,
-      medical_date: toApiDate(medicalDate.value),
     })
     toast.success(
       props.successMessage ??
@@ -132,7 +89,7 @@ async function save() {
     const status = errorStatus(error)
     if (status === 422) {
       errors.value = fieldErrors(error)
-      if (Object.keys(errors.value).length === 0) banner.value = errorMessage(error)
+      if (!errors.value.medical_slip_date) banner.value = errorMessage(error)
     } else if (status === 403) {
       banner.value = errorMessage(error, 'You are not allowed to change this medical slip.')
     } else if (status !== 401) {
@@ -199,46 +156,6 @@ const inputClass =
         </p>
       </div>
 
-      <div data-field="medical_date">
-        <label :for="medicalDateId" class="block text-sm font-medium text-slate-700">
-          Medical date<span class="text-red-700" aria-hidden="true"> *</span>
-        </label>
-        <input
-          :id="medicalDateId"
-          v-model="medicalDate"
-          type="date"
-          :max="today"
-          required
-          :class="[inputClass, errors.medical_date ? 'border-red-500' : 'border-slate-300']"
-          :aria-invalid="errors.medical_date ? 'true' : undefined"
-          :aria-describedby="`${medicalDateId}-hint${errors.medical_date ? ` ${medicalDateId}-error` : ''}`"
-        />
-        <p :id="`${medicalDateId}-hint`" class="mt-1 text-xs text-muted">
-          {{ toDisplayDate(toApiDate(medicalDate)) || 'DD-MM-YYYY' }} · The day of the medical
-          (today or earlier).
-        </p>
-        <p
-          v-if="errors.medical_date"
-          :id="`${medicalDateId}-error`"
-          class="mt-1 text-sm text-red-700"
-        >
-          {{ errors.medical_date }}
-        </p>
-      </div>
-
-      <SearchSelect
-        v-model="center"
-        :fetch="fetchCenters"
-        label="Medical center"
-        required
-        placeholder="Search medical center…"
-        :add-label="canAddCenter ? 'Add new medical center' : undefined"
-        :error="errors.medical_center_id"
-        clearable
-        data-field="medical_center"
-        @add="openCenterModal"
-      />
-
       <div
         class="flex flex-col-reverse gap-3 border-t border-stroke pt-4 sm:flex-row sm:justify-end"
       >
@@ -261,14 +178,4 @@ const inputClass =
       </div>
     </form>
   </BaseDialog>
-
-  <!-- Outside the slip dialog's form: forms cannot be nested. -->
-  <QuickAddModal
-    v-model:open="centerModalOpen"
-    title="Add new medical center"
-    name-label="Medical center name"
-    :initial-name="centerQuery"
-    :save="saveCenter"
-    @saved="onCenterAdded"
-  />
 </template>

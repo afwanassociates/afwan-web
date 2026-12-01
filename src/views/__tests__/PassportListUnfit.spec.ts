@@ -82,14 +82,18 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(() => wrapper.unmount())
 
 describe('Passport List without medical parts', () => {
-  it('has no step bar, and links to All Passports with the total', async () => {
+  it('has no step bar and no "View all passports" line; Add passport is last in the tab row', async () => {
     vi.mocked(listPassports).mockResolvedValue(page([makePassport()]))
     await mountList('/passports')
 
     expect(wrapper.find('nav[aria-label="Workflow steps"]').exists()).toBe(false)
-    const link = wrapper.get('[data-all-link]')
-    expect(link.text()).toBe('View all passports (4)')
-    expect(link.attributes('href')).toBe('/all-passports')
+    expect(wrapper.text()).not.toContain('View all passports')
+    const tabRow = wrapper.get('[role="tablist"]').element.parentElement!
+    const actions = [...tabRow.querySelectorAll('button, a')].filter(
+      (el) => el.getAttribute('role') !== 'tab',
+    )
+    expect(actions[actions.length - 1]!.textContent).toContain('Add passport')
+    expect(actions[actions.length - 1]!.getAttribute('href')).toBe('/passports/new')
   })
 
   it('shows a hint when the searched passport is only in the Unfit list', async () => {

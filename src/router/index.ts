@@ -1,23 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
 import { prefersReducedMotion } from '@/lib/scroll'
-import {
-  PASSPORT_MANAGER_ROLES,
-  PASSPORT_ROLES,
-  ROLES,
-  USER_MANAGER_ROLES,
-  homeRouteFor,
-} from '@/lib/roles'
-import {
-  ACCOUNTS_ROLES,
-  APPROVALS_ROLES,
-  PAYMENT_REPORT_ROLES,
-  PRICE_SETTER_ROLES,
-} from '@/lib/accounts'
+import { PASSPORT_ROLES, ROLES, USER_MANAGER_ROLES, homeRouteFor } from '@/lib/roles'
+import { ACCOUNTS_ROLES, APPROVALS_ROLES } from '@/lib/accounts'
 import { REPORT_ROLES } from '@/lib/companyReport'
-import { AGENT_DECIDER_ROLES, AGENT_MANAGER_ROLES, AGENT_REPORT_ROLES } from '@/lib/agents'
 import { SETTINGS_PAGES, SETTINGS_SECTION_ROLES } from '@/lib/settingsPages'
 import { useAuthStore } from '@/stores/auth'
+import type { PermissionKey } from '@/lib/permissions'
 import { authGuard } from '@/router/guard'
 import { SITE_NAME, staffTitle } from '@/lib/pageTitle'
 import type { Role } from '@/types/auth'
@@ -34,6 +23,8 @@ declare module 'vue-router' {
     area?: Role
     /** Exact roles allowed (checked in addition to `area`). */
     roles?: readonly Role[]
+    /** The page's key on Settings → Permissions (who may open it is set there). */
+    permission?: PermissionKey
   }
 }
 
@@ -98,48 +89,51 @@ const router = createRouter({
           path: 'admin/companies',
           name: 'admin-companies',
           component: () => import('@/views/admin/CompaniesAdminView.vue'),
-          meta: { roles: PASSPORT_MANAGER_ROLES, title: staffTitle('Companies') },
+          meta: { permission: 'manage.companies', title: staffTitle('Companies') },
         },
         {
           // References management, the same way as companies: the operations head only.
           path: 'admin/references',
           name: 'admin-references',
           component: () => import('@/views/admin/ReferencesAdminView.vue'),
-          meta: { roles: PASSPORT_MANAGER_ROLES, title: staffTitle('References') },
+          meta: { permission: 'manage.references', title: staffTitle('References') },
         },
         {
           // Medical centres, the same way: the operations head only.
           path: 'admin/medical-centers',
           name: 'admin-medical-centers',
           component: () => import('@/views/admin/MedicalCentersAdminView.vue'),
-          meta: { roles: PASSPORT_MANAGER_ROLES, title: staffTitle('Medical Centers') },
+          meta: { permission: 'manage.medical_centers', title: staffTitle('Medical Centers') },
         },
         {
           // recruitment agents (add, edit, deactivate) and Agent Approvals: the operations head.
           path: 'agents',
           name: 'recruitment-agents',
           component: () => import('@/views/agents/RecruitmentAgentsView.vue'),
-          meta: { roles: AGENT_MANAGER_ROLES, title: staffTitle('Recruitment Agents') },
+          meta: { permission: 'agents.list', title: staffTitle('Recruitment Agents') },
         },
         {
           path: 'agents/approvals',
           name: 'agent-approvals',
           component: () => import('@/views/agents/AgentApprovalsView.vue'),
-          meta: { roles: AGENT_MANAGER_ROLES, title: staffTitle('Recruitment Agent Approvals') },
+          meta: {
+            permission: 'agents.approvals',
+            title: staffTitle('Recruitment Agent Approvals'),
+          },
         },
         {
           // Passport counts per agent (no money): the operations head, the accounts head and data entry.
           path: 'agents/report',
           name: 'agent-report',
           component: () => import('@/views/agents/AgentReportView.vue'),
-          meta: { roles: AGENT_REPORT_ROLES, title: staffTitle('Recruitment Agent Report') },
+          meta: { permission: 'report.agents', title: staffTitle('Recruitment Agent Report') },
         },
         {
           // Does a passport moved to another agent still count for the old one: the accounts head.
           path: 'agents/changes',
           name: 'agent-changes',
           component: () => import('@/views/agents/AgentChangesView.vue'),
-          meta: { roles: AGENT_DECIDER_ROLES, title: staffTitle('Recruitment Agent Changes') },
+          meta: { permission: 'agents.changes', title: staffTitle('Recruitment Agent Changes') },
         },
         {
           path: 'forbidden',
@@ -165,13 +159,13 @@ const router = createRouter({
           path: 'passports',
           name: 'passports',
           component: () => import('@/views/PassportListView.vue'),
-          meta: { title: staffTitle('Passport Entry List') },
+          meta: { permission: 'flow.entry_list', title: staffTitle('Passport Entry List') },
         },
         {
           path: 'passports/new',
           name: 'passport-new',
           component: () => import('@/views/PassportFormView.vue'),
-          meta: { title: staffTitle('Add passport') },
+          meta: { permission: 'flow.add_passport', title: staffTitle('Add passport') },
         },
         {
           // All Passports moved under /reports (accounts may read it); keep old links working.
@@ -219,7 +213,7 @@ const router = createRouter({
           path: 'medical',
           name: 'medical',
           component: () => import('@/views/MedicalView.vue'),
-          meta: { title: staffTitle('Medical') },
+          meta: { permission: 'flow.medical', title: staffTitle('Medical') },
         },
         {
           // Unfit passports are a tab of the Medical page; keep old links working.
@@ -246,39 +240,42 @@ const router = createRouter({
           path: 'passports',
           name: 'all-passports',
           component: () => import('@/views/AllPassportsView.vue'),
-          meta: { title: staffTitle('All passports') },
+          meta: { permission: 'report.all_passports', title: staffTitle('All passports') },
         },
         {
           // Passports handed back to their owners (undo: the operations head).
           path: 'returned-passports',
           name: 'returned-passports',
           component: () => import('@/views/ReturnedPassportsView.vue'),
-          meta: { title: staffTitle('Returned passports') },
+          meta: {
+            permission: 'report.returned_passports',
+            title: staffTitle('Returned passports'),
+          },
         },
         {
           path: 'companies',
           name: 'companies',
           component: () => import('@/views/CompaniesView.vue'),
-          meta: { title: staffTitle('Company report') },
+          meta: { permission: 'report.companies', title: staffTitle('Company report') },
         },
         {
           path: 'companies/:id(\\d+)',
           name: 'company-report',
           component: () => import('@/views/CompanyView.vue'),
-          meta: { title: staffTitle('Company') },
+          meta: { permission: 'report.companies', title: staffTitle('Company') },
         },
         {
           // Reference-wise report: like the company report, without quota or balance.
           path: 'references',
           name: 'reference-report',
           component: () => import('@/views/ReferenceReportView.vue'),
-          meta: { title: staffTitle('Reference report') },
+          meta: { permission: 'report.references', title: staffTitle('Reference report') },
         },
         {
           path: 'references/:id(\\d+)',
           name: 'reference-report-detail',
           component: () => import('@/views/ReferenceView.vue'),
-          meta: { title: staffTitle('Reference') },
+          meta: { permission: 'report.references', title: staffTitle('Reference') },
         },
       ],
     },
@@ -291,7 +288,7 @@ const router = createRouter({
       meta: {
         requiresAuth: true,
         layout: 'staff',
-        roles: PAYMENT_REPORT_ROLES,
+        permission: 'report.payment',
         title: staffTitle('Payment report'),
       },
     },
@@ -309,14 +306,14 @@ const router = createRouter({
           path: 'parties',
           name: 'accounts-parties',
           component: () => import('@/views/accounts/PartiesView.vue'),
-          meta: { title: staffTitle('Party / Owner') },
+          meta: { permission: 'accounts.parties', title: staffTitle('Party / Owner') },
         },
         {
           // Passport prices (companies' standard rates and parties' own): the accounts head only.
           path: 'party-rates',
           name: 'accounts-party-rates',
           component: () => import('@/views/accounts/PartyRatesView.vue'),
-          meta: { roles: PRICE_SETTER_ROLES, title: staffTitle('Party rates') },
+          meta: { permission: 'accounts.party_rates', title: staffTitle('Party rates') },
         },
         // Standard rates are on Party Rates now.
         { path: 'standard-rates', redirect: { name: 'accounts-party-rates' } },
@@ -325,34 +322,44 @@ const router = createRouter({
           path: 'agents',
           name: 'accounts-agent-payments',
           component: () => import('@/views/agents/AgentPaymentsView.vue'),
-          meta: { title: staffTitle('Recruitment Agent Payments') },
+          meta: {
+            permission: 'accounts.agent_payments',
+            title: staffTitle('Recruitment Agent Payments'),
+          },
         },
         {
           path: 'agents/:id(\\d+)',
           name: 'accounts-agent-ledger',
           component: () => import('@/views/agents/AgentLedgerView.vue'),
-          meta: { title: staffTitle('Recruitment Agent ledger') },
+          meta: {
+            permission: 'accounts.agent_payments',
+            title: staffTitle('Recruitment Agent ledger'),
+          },
         },
         {
           // The page sets its own title from the party.
           path: 'parties/:id(\\d+)',
           name: 'accounts-party-ledger',
           component: () => import('@/views/accounts/PartyLedgerView.vue'),
-          meta: { title: staffTitle('Party ledger') },
+          meta: { permission: 'accounts.parties', title: staffTitle('Party ledger') },
         },
         {
           // Owners' capital and their loans, each open until fully repaid.
           path: 'owner-loans',
           name: 'accounts-owner-loans',
           component: () => import('@/views/accounts/OwnerLoansView.vue'),
-          meta: { title: staffTitle('Owner loans') },
+          meta: { permission: 'accounts.owner_loans', title: staffTitle('Owner loans') },
         },
         {
           // Entries waiting for approval (and returned ones); approvers approve here.
           path: 'approvals',
           name: 'accounts-approvals',
           component: () => import('@/views/accounts/ApprovalsView.vue'),
-          meta: { roles: APPROVALS_ROLES, title: staffTitle('Approvals') },
+          meta: {
+            roles: APPROVALS_ROLES,
+            permission: 'accounts.approvals',
+            title: staffTitle('Approvals'),
+          },
         },
         {
           // Cash management: the layout shows today's cash in hand and the tabs.
@@ -364,32 +371,32 @@ const router = createRouter({
               path: 'book',
               name: 'accounts-cash-book',
               component: () => import('@/views/accounts/CashBookView.vue'),
-              meta: { title: staffTitle('Cash Book') },
+              meta: { permission: 'accounts.cash', title: staffTitle('Cash Book') },
             },
             {
               path: 'receive',
               name: 'accounts-cash-receipts',
               component: () => import('@/views/accounts/CashReceiptsView.vue'),
-              meta: { title: staffTitle('Cash Receive') },
+              meta: { permission: 'accounts.cash', title: staffTitle('Cash Receive') },
             },
             {
               path: 'payment',
               name: 'accounts-cash-payments',
               component: () => import('@/views/accounts/CashPaymentsView.vue'),
-              meta: { title: staffTitle('Cash Payment') },
+              meta: { permission: 'accounts.cash', title: staffTitle('Cash Payment') },
             },
             {
               path: 'transfer',
               name: 'accounts-cash-transfers',
               component: () => import('@/views/accounts/CashTransfersView.vue'),
-              meta: { title: staffTitle('Deposit / Withdrawal') },
+              meta: { permission: 'accounts.cash', title: staffTitle('Deposit / Withdrawal') },
             },
             {
               // What the company spent: expense payments and approved owner loan bills.
               path: 'expenses',
               name: 'accounts-expenses',
               component: () => import('@/views/accounts/ExpensesView.vue'),
-              meta: { title: staffTitle('Expenses') },
+              meta: { permission: 'accounts.cash', title: staffTitle('Expenses') },
             },
           ],
         },

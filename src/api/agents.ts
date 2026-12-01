@@ -100,6 +100,8 @@ export async function listAgentApprovals(params: {
   status?: AssignmentStatus
   q?: string
   reference_id?: number
+  /** Agent-wise: one agent's rows (Approved agent tab). */
+  agent_id?: number
   page?: number
   per_page?: number
 }): Promise<Paginated<AgentAssignment>> {
@@ -128,8 +130,29 @@ export async function returnAgentAssignment(id: number, reason: string): Promise
 export function downloadAgentApprovalsCsv(
   status: AssignmentStatus,
   referenceId?: number,
+  agentId?: number,
 ): Promise<string> {
-  return downloadCsv(APPROVALS, { status, reference_id: referenceId }, `agent-approvals-${status}`)
+  return downloadCsv(
+    APPROVALS,
+    { status, reference_id: referenceId, agent_id: agentId },
+    `agent-approvals-${status}`,
+  )
+}
+
+/** An agent with its rows in one Agent Approvals tab. */
+export interface ApprovalAgentCount extends AgentSummary {
+  is_own: boolean
+  count: number
+}
+
+/** Agent-wise counts of one Agent Approvals tab (the Own agent first). */
+export async function listApprovalAgentCounts(
+  status: AssignmentStatus = 'approved',
+): Promise<ApprovalAgentCount[]> {
+  const { data } = await api.get<{ data: ApprovalAgentCount[] }>(`${APPROVALS}/agents`, {
+    params: { status },
+  })
+  return data.data
 }
 
 /** A reference with assignments waiting for approval. */
@@ -160,6 +183,60 @@ export async function undoAgentApproval(passportId: number): Promise<AgentAssign
     `/api/operation-head/passports/${passportId}/agent-approval/undo`,
   )
   return data.data
+}
+
+/* ---------- Undo an approved agent: data entry asks, the operations head decides ---------- */
+
+/**
+ * Data entry asks to undo the approved agent of the ticked passports (one or many) with one
+ * reason; the ones that cannot be asked are skipped with the reason.
+ */
+export async function bulkRequestAgentUndo(
+  passportIds: number[],
+  reason: string,
+): Promise<BulkAgentResult> {
+  const { data } = await api.post<{ data: BulkAgentResult }>(
+    '/api/data-entry/agent-undo-requests/bulk',
+    { passport_ids: passportIds, reason },
+  )
+  return data.data
+}
+
+const UNDO_REQUESTS = '/api/operation-head/agent-undo-requests'
+
+/** The undo requests waiting for the operations head, oldest first. */
+export async function listAgentUndoRequests(params: {
+  q?: string
+  page?: number
+  per_page?: number
+}): Promise<Paginated<AgentAssignment>> {
+  const { data } = await api.get<Paginated<AgentAssignment>>(UNDO_REQUESTS, { params })
+  return data
+}
+
+/**
+ * Approve the ticked undo requests (one or many): each passport goes back to Waiting for Agent.
+ * The ones that cannot be are skipped with the reason.
+ */
+export async function bulkApproveAgentUndo(ids: number[]): Promise<BulkAgentResult> {
+  const { data } = await api.post<{ data: BulkAgentResult }>(`${UNDO_REQUESTS}/bulk-approve`, {
+    ids,
+  })
+  return data.data
+}
+
+/** Reject the undo (reason required): the agent stays approved. */
+export async function rejectAgentUndo(id: number, reason: string): Promise<AgentAssignment> {
+  const { data } = await api.post<{ data: AgentAssignment }>(`${UNDO_REQUESTS}/${id}/reject`, {
+    reason,
+  })
+  return data.data
+}
+
+/** How many undo requests wait for the operations head. */
+export async function fetchAgentUndoRequestCount(): Promise<number> {
+  const { data } = await api.get<{ data: { undo_requests?: number } }>(`${APPROVALS}/summary`)
+  return data.data.undo_requests ?? 0
 }
 
 export async function bulkApproveAgentAssignments(ids: number[]): Promise<BulkAgentResult> {

@@ -10,7 +10,8 @@ import type { AgentSummary } from '@/types/agents'
 import type { PassportEntry } from '@/types/passport'
 
 /**
- * Data entry assigns a passport's recruitment agent, or changes it (a reason is required then).
+ * Data entry assigns a passport's recruitment agent (agent and date, no remark), or changes it
+ * (a reason is required then).
  * It waits for the Operations Head to approve it; the medical slip needs an approved agent.
  * A returned assignment opens pre-filled so it can be corrected and sent again.
  */
@@ -59,7 +60,8 @@ async function save() {
   if (!date.value) e.assigned_date = 'Enter the date the passport went to the agent.'
   else if (!toApiDate(date.value)) e.assigned_date = 'Enter a valid date.'
   else if (date.value > today) e.assigned_date = 'The date cannot be in the future.'
-  const text = remark.value.trim().replace(/\s+/g, ' ')
+  // Only a change of agent has a reason; a first assignment has no remark.
+  const text = isChange.value ? remark.value.trim().replace(/\s+/g, ' ') : ''
   if (isChange.value && !text) e.remark = 'Enter the reason for changing the agent.'
   errors.value = e
   if (Object.keys(e).length) return
@@ -155,17 +157,16 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
           {{ errors.assigned_date }}
         </p>
       </div>
-      <div data-field="remark">
+      <div v-if="isChange" data-field="remark">
         <label :for="remarkId" class="block text-sm font-medium text-slate-700">
-          {{ isChange ? 'Reason for the change' : 'Remark'
-          }}<span v-if="isChange" class="text-red-700" aria-hidden="true"> *</span>
+          Reason for the change<span class="text-red-700" aria-hidden="true"> *</span>
         </label>
         <textarea
           :id="remarkId"
           v-model="remark"
           rows="2"
           maxlength="500"
-          :placeholder="isChange ? 'e.g. Slow processing' : 'Optional'"
+          placeholder="e.g. Slow processing"
           :class="[inputClass, border('remark')]"
           :aria-invalid="errors.remark ? 'true' : undefined"
         />

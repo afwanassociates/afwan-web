@@ -295,7 +295,16 @@ describe('Passport page: medical re-test (operations head)', () => {
   async function openRetest() {
     await wrapper.get('button[data-retest]').trigger('click')
     await flushPromises()
-    return wrapper.get('form[data-retest-dialog]')
+    const form = wrapper.get('form[data-retest-dialog]')
+    // The dialog reloads the settings, then fills the medical date with today: wait for it,
+    // or a date typed by the test can be overwritten (it made these tests flaky under load).
+    const { businessToday } = await import('@/lib/dates')
+    await vi.waitFor(() =>
+      expect(
+        form.get<HTMLInputElement>('[data-retest-field="medical_date"] input').element.value,
+      ).toBe(businessToday()),
+    )
+    return form
   }
 
   it('records a new medical date and an Unfit result; the old one stays in the history', async () => {

@@ -206,6 +206,15 @@ describe('Medical page', () => {
         .findAllComponents(SearchSelect)
         .find((c) => (c.props() as Record<string, unknown>).label === 'Filter by company')!
 
+    it('filters by company id 1 (it used to be dropped like page 1)', async () => {
+      await mountMedical('/medical?tab=fit')
+
+      companyFilter().vm.$emit('update:modelValue', { ...DESERT, id: 1, name: 'Sunway' })
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ tab: 'fit', company_id: '1' })
+      expect(lastFilters()).toEqual(expect.objectContaining({ company_id: 1 }))
+    })
+
     it('choosing a company reloads the list with ?company_id=; clearing removes it', async () => {
       await mountMedical('/medical?tab=fit&q=rahim&page=2')
       const calls = vi.mocked(listPassports).mock.calls.length
@@ -379,16 +388,32 @@ describe('Medical page', () => {
     const unfitButton = () =>
       wrapper.get<HTMLButtonElement>('tr[data-row] button[data-result="unfit"]')
 
-    it('Fit and Unfit are disabled with a tooltip until the medical date exists', async () => {
+    it('Fit and Unfit are enabled without a medical date (it is entered in step 1 of Fit)', async () => {
       vi.mocked(listPassports).mockResolvedValue(page([PENDING]))
       await mountMedical()
 
-      expect(fitButton().element.disabled).toBe(true)
-      expect(unfitButton().element.disabled).toBe(true)
-      expect(fitButton().element.parentElement!.getAttribute('title')).toBe(
-        'Add the medical date first (⋯ → Edit slip)',
-      )
+      expect(fitButton().element.disabled).toBe(false)
+      expect(unfitButton().element.disabled).toBe(false)
+      expect(fitButton().element.parentElement!.getAttribute('title')).toBeNull()
       expect(wrapper.get('tr[data-row]').text()).toContain('Not added')
+    })
+
+    it('unfit without a medical date is still a simple confirm', async () => {
+      const { recordMedicalResult } = await import('@/api/medical')
+      vi.mocked(listPassports).mockResolvedValue(page([PENDING]))
+      vi.mocked(recordMedicalResult).mockResolvedValue({} as never)
+      await mountMedical()
+
+      await unfitButton().trigger('click')
+      const dialog = wrapper.findComponent(ConfirmDialog)
+      expect(dialog.findAll('input, textarea, select')).toHaveLength(0)
+      await dialog
+        .findAll('button')
+        .find((b) => b.text() === 'Confirm')!
+        .trigger('click')
+      await flushPromises()
+
+      expect(recordMedicalResult).toHaveBeenCalledWith(60, 'unfit')
     })
 
     it('shows the medical date read-only: it is entered in the medical slip modal', async () => {
@@ -635,6 +660,125 @@ describe('Medical page', () => {
       await fitForm().trigger('submit')
       await flushPromises()
       expect(fitForm().text()).toContain('The issue date cannot be in the future.')
+    })
+  })
+
+  describe('Fit step 1: medical date and center (saved on its own)', () => {
+    const step1 = () => wrapper.get('[data-fit-step1]')
+    const dateInput = () => step1().get<HTMLInputElement>('[data-fit-field="medical_date"] input')
+
+    async function openFit(row: PassportEntry = PENDING) {
+      vi.mocked(listPassports).mockResolvedValue(page([row]))
+      await mountMedical()
+      await wrapper.get('tr[data-row] button[data-result="fit"]').trigger('click')
+      await flushPromises()
+    }
+
+    it('opens on step 1 when the medical date is missing; step 2 is not shown', async () => {
+      await openFit()
+
+      expect(wrapper.get('[data-fit-step]').text()).toContain('Step 1 of 2')
+      expect(step1().text()).toContain('Medical date')
+      expect(step1().text()).toContain('Medical center')
+      expect(wrapper.find('[data-fit-dialog]').exists()).toBe(false)
+    })
+
+    it('requires the date (not in the future) and the center', async () => {
+      const { updateMedicalDate } = await import('@/api/medical')
+      const { addDays, businessToday } = await import('@/lib/dates')
+      await openFit(NO_CENTER)
+
+      await step1().trigger('submit')
+      await flushPromises()
+      expect(step1().text()).toContain('Enter the medical date.')
+      expect(step1().text()).toContain('Choose the medical center.')
+
+      expect(dateInput().attributes('max')).toBe(businessToday())
+      await dateInput().setValue(addDays(businessToday(), 1))
+      await step1().trigger('submit')
+      await flushPromises()
+      expect(step1().text()).toContain('The medical date cannot be in the future.')
+      expect(updateMedicalDate).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-fit-dialog]').exists()).toBe(false)
+    })
+
+    it('Save & continue saves the date and center, reloads the list, then shows step 2', async () => {
+      const { updateMedicalDate, recordMedicalResult } = await import('@/api/medical')
+      vi.mocked(updateMedicalDate).mockResolvedValue({ ...PENDING, medical_date: '2026-10-05' })
+      await openFit()
+      const loads = vi.mocked(listPassports).mock.calls.length
+
+      await dateInput().setValue('2026-10-05')
+      await step1().trigger('submit')
+      await flushPromises()
+
+      expect(updateMedicalDate).toHaveBeenCalledWith(60, '2026-10-05', CENTER.id)
+      expect(recordMedicalResult).not.toHaveBeenCalled()
+      expect(vi.mocked(listPassports).mock.calls.length).toBeGreaterThan(loads)
+      expect(wrapper.get('[data-fit-step]').text()).toContain('Step 2 of 2')
+      const details = wrapper.get('[data-fit-details]').text()
+      expect(details).toContain('05-10-2026')
+      expect(details).toContain(CENTER.name)
+      expect(
+        wrapper.get<HTMLInputElement>('[data-fit-field="issue_date"] input').element.value,
+      ).toBe('2026-10-05')
+    })
+
+    it('keeps step 2 hidden when saving step 1 fails', async () => {
+      const { updateMedicalDate } = await import('@/api/medical')
+      const { httpError } = await import('@/test/helpers')
+      vi.mocked(updateMedicalDate).mockRejectedValue(
+        httpError(422, {
+          errors: {
+            medical_center_id: ['The selected medical centre does not exist or is inactive.'],
+          },
+        }),
+      )
+      await openFit()
+
+      await dateInput().setValue('2026-10-05')
+      await step1().trigger('submit')
+      await flushPromises()
+
+      expect(step1().text()).toContain('The selected medical centre does not exist or is inactive.')
+      expect(wrapper.find('[data-fit-dialog]').exists()).toBe(false)
+    })
+
+    it('opens on step 2 when both are saved; Change goes back to step 1', async () => {
+      const { updateMedicalDate } = await import('@/api/medical')
+      await openFit({ ...PENDING, medical_date: '2026-10-05' })
+
+      expect(wrapper.find('[data-fit-dialog]').exists()).toBe(true)
+      await wrapper.get('[data-fit-change-details]').trigger('click')
+      expect(dateInput().element.value).toBe('2026-10-05')
+
+      // Unchanged: back to step 2 without saving again.
+      await step1().trigger('submit')
+      await flushPromises()
+      expect(updateMedicalDate).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-fit-dialog]').exists()).toBe(true)
+    })
+
+    it.each(['data_entry', 'operation_head'] as const)(
+      'offers "Add new medical center" to %s',
+      async (role) => {
+        vi.mocked(listPassports).mockResolvedValue(page([PENDING]))
+        await mountMedical('/medical', role)
+        await wrapper.get('tr[data-row] button[data-result="fit"]').trigger('click')
+        await flushPromises()
+
+        const center = wrapper
+          .findAllComponents(SearchSelect)
+          .find((c) => c.attributes('data-fit-field') === 'medical_center')!
+        expect((center.props() as { addLabel?: string }).addLabel).toBe('Add new medical center')
+      },
+    )
+
+    it('opens on step 1 when the date is saved but the center is not', async () => {
+      await openFit({ ...NO_CENTER, medical_date: '2026-10-05' })
+
+      expect(dateInput().element.value).toBe('2026-10-05')
+      expect(wrapper.find('[data-fit-dialog]').exists()).toBe(false)
     })
   })
 

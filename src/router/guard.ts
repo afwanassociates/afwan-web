@@ -1,5 +1,6 @@
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { canOpenPage } from '@/lib/permissions'
 import { canAccessArea, homeRouteFor } from '@/lib/roles'
 import type { Role } from '@/types/auth'
 
@@ -7,9 +8,19 @@ import type { Role } from '@/types/auth'
  * True if the user can open the route: its `area` (if any) is one the role can open and
  * its `roles` list (if any) includes the role.
  */
-export function canOpenRoute(role: Role, route: Pick<RouteLocationNormalized, 'meta'>): boolean {
+export function canOpenRoute(
+  role: Role,
+  route: Pick<RouteLocationNormalized, 'meta'> & {
+    name?: RouteLocationNormalized['name'] | null
+    params?: RouteLocationNormalized['params']
+  },
+): boolean {
   if (route.meta.area && !canAccessArea(role, route.meta.area)) return false
   if (route.meta.roles && !route.meta.roles.includes(role)) return false
+  if (route.meta.permission && !canOpenPage(role, route.meta.permission)) return false
+  // A step page (Calling, Visa, …): its own entry on Settings → Permissions.
+  const step = route.name === 'step-page' ? route.params?.step : undefined
+  if (typeof step === 'string' && !canOpenPage(role, `flow.step.${step}`)) return false
   return true
 }
 

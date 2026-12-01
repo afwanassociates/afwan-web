@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
@@ -7,7 +8,7 @@ import { fetchPaymentReport, savePassportPrice } from '@/api/accounts'
 import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
-import { ACCOUNTS_ROLES, PRICE_SETTER_ROLES, formatMoney } from '@/lib/accounts'
+import { ACCOUNTS_ROLES, formatMoney } from '@/lib/accounts'
 import { countryName } from '@/lib/companyReport'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage } from '@/lib/errors'
@@ -38,7 +39,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const toast = useToast()
 /** Only the accounts head sets prices; the super admin reads. */
-const canSetPrices = computed(() => !!auth.user && PRICE_SETTER_ROLES.includes(auth.user.role))
+const canSetPrices = computed(() => can('accounts.set_prices'))
 
 const searchId = useId()
 /** Only the accounts team opens party ledgers (the super admin has no accounts pages). */
