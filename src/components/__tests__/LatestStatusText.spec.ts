@@ -69,6 +69,18 @@ describe('LatestStatusText', () => {
     expect(wrapper.attributes('data-tone')).toBe(tone)
   })
 
+  it('shows a passport returned before its medical as returned, not "Passport entered"', () => {
+    const text = 'Returned on 02-12-2026 to Rahim (01711000000)'
+    const wrapper = mount(LatestStatusText, {
+      props: {
+        latestStatus: { ...status('red', text), stage: 'passport', status: 'returned' },
+      },
+    })
+
+    expect(wrapper.get('[data-status-text]').text()).toBe(text)
+    expect(wrapper.attributes('data-tone')).toBe('red')
+  })
+
   it.each([
     // Fit but not marked yet (the API's text and tone).
     [{ stage: 'medical', status: 'fit', tone: 'amber' }, 'Medical fit - mark Online', 'amber'],
