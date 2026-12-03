@@ -77,7 +77,7 @@ const TYPES: Record<PayeeType, { value: CashPaymentType; label: string; hint: st
     {
       value: 'agent_payment',
       label: 'Recruitment Agent payment',
-      hint: 'A part payment to the recruitment agent (any amount). It shows on the Recruitment Agent Payments page.',
+      hint: 'A part payment to the recruitment agent (any amount). It shows on the Agent Payments page.',
     },
   ],
 }

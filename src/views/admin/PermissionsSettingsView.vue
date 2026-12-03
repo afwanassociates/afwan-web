@@ -52,12 +52,31 @@ async function load() {
 load()
 
 /** The pages and actions by group (Reports, …, Passport actions, Export), in order. */
+type Page = PermissionsData['pages'][number]
+/** A row of the grid: a page, an action under it, or a small label above shared actions. */
+type Row = { type: 'entry'; entry: Page } | { type: 'label'; key: string; text: string }
+
+/**
+ * The grid by group, in the API's order: each page followed by its own actions; the actions
+ * of every step page under an "On every step page" label, a group's shared actions (CSV
+ * exports) under "All reports".
+ */
 const groups = computed(() => {
-  const out: { name: string; pages: PermissionsData['pages'] }[] = []
-  for (const page of data.value?.pages ?? []) {
-    let group = out.find((g) => g.name === page.group)
-    if (!group) out.push((group = { name: page.group, pages: [] }))
-    group.pages.push(page)
+  const out: { name: string; rows: Row[] }[] = []
+  for (const entry of data.value?.pages ?? []) {
+    let group = out.find((g) => g.name === entry.group)
+    if (!group) out.push((group = { name: entry.group, rows: [] }))
+    const last = group.rows[group.rows.length - 1]
+    const lastParent = last?.type === 'entry' ? last.entry.parent : undefined
+    if (entry.kind === 'action' && entry.parent === 'flow.steps' && lastParent !== 'flow.steps')
+      group.rows.push({ type: 'label', key: `${entry.key}-label`, text: 'On every step page' })
+    if (entry.kind === 'action' && entry.parent === null && lastParent !== null)
+      group.rows.push({
+        type: 'label',
+        key: `${entry.key}-label`,
+        text: `All ${entry.group.toLowerCase()}`,
+      })
+    group.rows.push({ type: 'entry', entry })
   }
   return out
 })
@@ -175,33 +194,66 @@ const when = (iso: string) =>
                 {{ group.name }}
               </th>
             </tr>
-            <tr v-for="page in group.pages" :key="page.key" :data-permission-row="page.key">
-              <th scope="row" class="px-4 py-2.5 font-medium text-ink">{{ page.label }}</th>
-              <td v-for="role in data.roles" :key="role.value" class="px-3 py-2.5 text-center">
-                <span
-                  v-if="page.roles[role.value]?.available === false"
-                  class="text-slate-300"
-                  :title="`${role.label} does not reach this screen`"
-                  :data-permission-unavailable="cell(role.value, page.key)"
-                  >—<span class="sr-only">{{ role.label }} cannot be given this</span></span
+            <template
+              v-for="row in group.rows"
+              :key="row.type === 'label' ? row.key : row.entry.key"
+            >
+              <tr v-if="row.type === 'label'" data-permission-label>
+                <td
+                  :colspan="data.roles.length + 1"
+                  class="pt-3 pb-1 pl-6 text-xs font-semibold tracking-wide text-muted uppercase"
                 >
-                <label v-else class="inline-flex flex-col items-center gap-0.5">
-                  <input
-                    v-model="ticks[cell(role.value, page.key)]"
-                    type="checkbox"
-                    class="size-4 rounded border-slate-300"
-                    :aria-label="`${role.label} can open ${page.label}`"
-                    :data-permission-cell="cell(role.value, page.key)"
-                  />
+                  {{ row.text }}
+                </td>
+              </tr>
+              <tr
+                v-else
+                :class="row.entry.kind === 'action' ? 'bg-white' : 'bg-slate-50/60'"
+                :data-permission-row="row.entry.key"
+                :data-permission-kind="row.entry.kind ?? 'page'"
+              >
+                <th
+                  scope="row"
+                  class="py-2.5 pr-4"
+                  :class="
+                    row.entry.kind === 'action'
+                      ? 'pl-10 text-sm font-normal text-slate-700'
+                      : 'px-4 font-semibold text-ink'
+                  "
+                >
                   <span
-                    v-if="isChanged(role.value, page)"
-                    class="text-[10px] font-semibold text-amber-700"
-                    data-permission-changed
-                    >Changed</span
+                    v-if="row.entry.kind === 'action'"
+                    class="mr-1 text-slate-400"
+                    aria-hidden="true"
+                    >↳</span
+                  >{{ row.entry.label }}
+                </th>
+                <td v-for="role in data.roles" :key="role.value" class="px-3 py-2.5 text-center">
+                  <span
+                    v-if="row.entry.roles[role.value]?.available === false"
+                    class="text-slate-300"
+                    :title="`${role.label} does not reach this screen`"
+                    :data-permission-unavailable="cell(role.value, row.entry.key)"
+                    >—<span class="sr-only">{{ role.label }} cannot be given this</span></span
                   >
-                </label>
-              </td>
-            </tr>
+                  <label v-else class="inline-flex flex-col items-center gap-0.5">
+                    <input
+                      v-model="ticks[cell(role.value, row.entry.key)]"
+                      type="checkbox"
+                      class="size-4 rounded border-slate-300"
+                      :aria-label="`${role.label} can open ${row.entry.label}`"
+                      :data-permission-cell="cell(role.value, row.entry.key)"
+                    />
+                    <span
+                      v-if="isChanged(role.value, row.entry)"
+                      class="text-[10px] font-semibold text-amber-700"
+                      data-permission-changed
+                      >Changed</span
+                    >
+                  </label>
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </div>

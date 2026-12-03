@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { fetchAgentReport, fetchAgentReportPassports } from '@/api/agents'
-import { BUCKET_LABELS, AGENT_STATUS_LABELS } from '@/lib/agents'
-import { toDisplayDate } from '@/lib/dates'
+import AgentPassportsPanel from '@/components/agents/AgentPassportsPanel.vue'
+import ListPager from '@/components/accounts/ListPager.vue'
+import { perPage } from '@/composables/usePerPage'
+import { BUCKET_LABELS } from '@/lib/agents'
 import { errorMessage, errorStatus } from '@/lib/errors'
+import { usePageHeading } from '@/composables/usePageHeading'
 import type { AgentBucket, AgentReport, AgentReportPassport, AgentSummary } from '@/types/agents'
 
 /**
@@ -13,6 +16,37 @@ import type { AgentBucket, AgentReport, AgentReportPassport, AgentSummary } from
  * shows the passports without one. Clicking a row or number lists its passports
  * (?agent=<id>|none&bucket=<bucket>). No money here.
  */
+const HEADING = {
+  title: 'Recruitment Agent Report',
+  subtitle: 'Passports per agent at every step, entry to flight. Click a number to see them.',
+}
+usePageHeading(() => HEADING)
+
+/** The three totals over the table: label, colours and icon (24×24, stroked). */
+const TOTAL_CARDS = [
+  {
+    key: 'current',
+    label: 'Passports with a processing agent',
+    tone: 'border-sky-200 border-l-sky-600 text-sky-900',
+    chip: 'bg-sky-50 text-sky-700 ring-sky-200',
+    icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6',
+  },
+  {
+    key: 'done',
+    label: 'Passports with flight done',
+    tone: 'border-green-200 border-l-green-600 text-green-900',
+    chip: 'bg-green-50 text-green-700 ring-green-200',
+    icon: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z',
+  },
+  {
+    key: 'none',
+    label: 'Passports without a processing agent',
+    tone: 'border-amber-200 border-l-amber-500 text-amber-900',
+    chip: 'bg-amber-50 text-amber-700 ring-amber-200',
+    icon: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  },
+] as const
+
 const route = useRoute()
 const router = useRouter()
 
@@ -71,13 +105,12 @@ const selectedBucket = computed<AgentBucket | null>(() => {
 const passports = shallowRef<AgentReportPassport[] | null>(null)
 const passportAgent = ref<AgentSummary | null>(null)
 const passportsError = ref<string | null>(null)
-/** current (the agent's passports now) or all (previous ones too). */
-const scope = ref<'current' | 'all'>('current')
 
 watch(
   selectedAgent,
   async (agent) => {
     passports.value = null
+    passportAgent.value = null
     passportsError.value = null
     if (agent === null) return
     try {
@@ -93,17 +126,53 @@ watch(
   { immediate: true },
 )
 
-const shownPassports = computed(() =>
-  (passports.value ?? []).filter(
-    (p) =>
-      (!selectedBucket.value || p.bucket === selectedBucket.value) &&
-      (selectedAgent.value === 'none' || scope.value === 'all' || p.assignment?.is_current),
-  ),
-)
+/** The agents page in the address (agents_page), kept while passports open and close. */
+const agentsPageQuery = () =>
+  agentsMeta.value.current_page > 1 ? { agents_page: String(agentsMeta.value.current_page) } : {}
 
 function show(agent: number | 'none', bucket: AgentBucket | null = null) {
-  router.replace({ query: { agent: String(agent), ...(bucket ? { bucket } : {}) } })
+  router.replace({
+    query: { ...agentsPageQuery(), agent: String(agent), ...(bucket ? { bucket } : {}) },
+  })
 }
+
+function hidePassports() {
+  router.replace({ query: agentsPageQuery() })
+}
+
+/* ---------- Agents, a page at a time (all are loaded; rows per page as on every list) ---------- */
+
+const agentsMeta = computed(() => {
+  const total = report.value?.agents.length ?? 0
+  const last_page = Math.max(1, Math.ceil(total / perPage.value))
+  const asked = Number(route.query.agents_page)
+  const current_page = Number.isInteger(asked) && asked > 1 ? Math.min(asked, last_page) : 1
+  return { current_page, last_page, per_page: perPage.value, total }
+})
+
+const pageAgents = computed(() => {
+  const start = (agentsMeta.value.current_page - 1) * agentsMeta.value.per_page
+  return (report.value?.agents ?? []).slice(start, start + agentsMeta.value.per_page)
+})
+
+/** Another agents page closes the open passports (that agent may not be on it). */
+const agentsPageLink = (page: number) => ({
+  query: page > 1 ? { agents_page: String(page) } : {},
+})
+
+/** A click anywhere outside the open passports (and outside the counts) hides them. */
+function onDocumentClick(event: MouseEvent) {
+  if (selectedAgent.value === null) return
+  const target = event.target as Element | null
+  if (
+    !target?.isConnected ||
+    target.closest('[data-agent-passports], [data-report-open], [data-agents-pager]')
+  )
+    return
+  hidePassports()
+}
+onMounted(() => document.addEventListener('click', onDocumentClick))
+onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 
 const cellLink =
   'rounded px-1 font-semibold text-primary-700 tabular-nums hover:bg-primary-50 hover:underline'
@@ -111,31 +180,45 @@ const cellLink =
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Recruitment Agent Report</h1>
-    <p class="mt-1 text-sm text-muted">
-      How many passports each recruitment agent has, and where they are: every step from passport
-      entry to flight. Click a number to see the passports.
-    </p>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <div v-if="loadError" role="alert" class="glass-card mt-6 space-y-4 p-6 text-center">
+    <div v-if="loadError" role="alert" class="glass-card space-y-4 p-6 text-center">
       <p class="text-red-700">{{ loadError }}</p>
       <button type="button" class="btn btn-primary text-sm" @click="load">Try again</button>
     </div>
-    <p v-else-if="!report" class="mt-6 text-muted">Loading the report…</p>
+    <p v-else-if="!report" class="text-muted">Loading the report…</p>
 
     <template v-else>
-      <div v-if="totals" class="mt-6 grid gap-4 sm:grid-cols-3">
-        <div class="glass-card p-4">
-          <p class="text-sm text-muted">Passports with an agent</p>
-          <p class="mt-1 text-2xl font-bold text-ink tabular-nums">{{ totals.current }}</p>
-        </div>
-        <div class="glass-card p-4">
-          <p class="text-sm text-muted">Flight done</p>
-          <p class="mt-1 text-2xl font-bold text-ink tabular-nums">{{ totals.done }}</p>
-        </div>
-        <div class="glass-card p-4">
-          <p class="text-sm text-muted">Without an agent</p>
-          <p class="mt-1 text-2xl font-bold text-ink tabular-nums">{{ totals.none }}</p>
+      <div v-if="totals" class="grid gap-4 sm:grid-cols-3" data-totals>
+        <div
+          v-for="card in TOTAL_CARDS"
+          :key="card.key"
+          class="flex items-center gap-4 rounded-xl border border-l-4 bg-white px-5 py-4 shadow-md"
+          :class="card.tone"
+          :data-total="card.key"
+        >
+          <span
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full ring-1"
+            :class="card.chip"
+            aria-hidden="true"
+          >
+            <svg
+              class="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path :d="card.icon" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <p class="text-sm font-semibold opacity-80">{{ card.label }}</p>
+            <p class="mt-0.5 text-2xl font-bold tabular-nums">{{ totals[card.key] }}</p>
+          </div>
         </div>
       </div>
 
@@ -157,47 +240,67 @@ const cellLink =
             </tr>
           </thead>
           <tbody class="divide-y divide-stroke">
-            <tr
-              v-for="a in report.agents"
-              :key="a.id"
-              :class="{ 'bg-primary-50/60': selectedAgent === a.id }"
-              :data-report-agent="a.id"
-            >
-              <th scope="row" class="py-3 pr-4 text-left">
-                <button
-                  type="button"
-                  class="font-semibold text-primary-900 hover:underline"
-                  @click="show(a.id)"
-                >
-                  {{ a.name }}
-                </button>
-                <span class="block text-xs font-normal text-muted">
-                  {{ a.code }}<template v-if="!a.is_active"> · inactive</template>
-                </span>
-                <span v-if="a.waiting_decision" class="block text-xs text-amber-800">
-                  {{ a.waiting_decision }} change(s) waiting for the Accounts Head
-                </span>
-              </th>
-              <td class="py-3 pr-4 font-mono">{{ a.rl_number }}</td>
-              <td class="py-3 pr-4 text-right">
-                <button type="button" :class="cellLink" @click="show(a.id)">{{ a.current }}</button>
-              </td>
-              <td v-for="b in BUCKETS" :key="b" class="py-3 pr-4 text-right">
-                <button v-if="a.buckets[b]" type="button" :class="cellLink" @click="show(a.id, b)">
-                  {{ a.buckets[b] }}
-                </button>
-                <span v-else class="text-muted tabular-nums">0</span>
-              </td>
-            </tr>
+            <template v-for="a in pageAgents" :key="a.id">
+              <tr :class="{ 'bg-primary-50/60': selectedAgent === a.id }" :data-report-agent="a.id">
+                <th scope="row" class="min-w-48 py-3 pr-4 text-left align-middle">
+                  <button
+                    type="button"
+                    class="block text-left font-semibold text-primary-900 hover:underline"
+                    data-report-open
+                    @click="show(a.id)"
+                  >
+                    {{ a.name }}
+                  </button>
+                  <span class="block text-xs font-normal text-muted">
+                    {{ a.code }}<template v-if="!a.is_active"> · inactive</template>
+                  </span>
+                  <span v-if="a.waiting_decision" class="block text-xs text-amber-800">
+                    {{ a.waiting_decision }} change(s) waiting for the Accounts Head
+                  </span>
+                </th>
+                <td class="py-3 pr-4 font-mono">{{ a.rl_number }}</td>
+                <td class="py-3 pr-4 text-right">
+                  <button type="button" :class="cellLink" data-report-open @click="show(a.id)">
+                    {{ a.current }}
+                  </button>
+                </td>
+                <td v-for="b in BUCKETS" :key="b" class="py-3 pr-4 text-right">
+                  <button
+                    v-if="a.buckets[b]"
+                    type="button"
+                    :class="cellLink"
+                    data-report-open
+                    @click="show(a.id, b)"
+                  >
+                    {{ a.buckets[b] }}
+                  </button>
+                  <span v-else class="text-muted tabular-nums">0</span>
+                </td>
+              </tr>
+              <tr v-if="selectedAgent === a.id" data-passports-row>
+                <td :colspan="3 + BUCKETS.length" class="pb-4">
+                  <AgentPassportsPanel
+                    :agent="a.id"
+                    :bucket="selectedBucket"
+                    :agent-name="passportAgent?.name ?? null"
+                    :passports="passports"
+                    :error="passportsError"
+                    @close="hidePassports"
+                    @show-all-stages="show(a.id)"
+                  />
+                </td>
+              </tr>
+            </template>
             <tr
               class="border-t-2 border-stroke"
               :class="{ 'bg-primary-50/60': selectedAgent === 'none' }"
               data-report-none
             >
-              <th scope="row" class="py-3 pr-4 text-left">
+              <th scope="row" class="min-w-48 py-3 pr-4 text-left align-middle">
                 <button
                   type="button"
-                  class="font-semibold text-slate-700 hover:underline"
+                  class="block text-left font-semibold text-slate-700 hover:underline"
+                  data-report-open
                   @click="show('none')"
                 >
                   No agent
@@ -205,7 +308,7 @@ const cellLink =
               </th>
               <td class="py-3 pr-4">—</td>
               <td class="py-3 pr-4 text-right">
-                <button type="button" :class="cellLink" @click="show('none')">
+                <button type="button" :class="cellLink" data-report-open @click="show('none')">
                   {{ report.no_agent.current }}
                 </button>
               </td>
@@ -214,6 +317,7 @@ const cellLink =
                   v-if="report.no_agent.buckets[b]"
                   type="button"
                   :class="cellLink"
+                  data-report-open
                   @click="show('none', b)"
                 >
                   {{ report.no_agent.buckets[b] }}
@@ -221,111 +325,31 @@ const cellLink =
                 <span v-else class="text-muted tabular-nums">0</span>
               </td>
             </tr>
+            <tr v-if="selectedAgent === 'none'" data-passports-row>
+              <td :colspan="3 + BUCKETS.length" class="pb-4">
+                <AgentPassportsPanel
+                  :agent="'none'"
+                  :bucket="selectedBucket"
+                  :agent-name="passportAgent?.name ?? null"
+                  :passports="passports"
+                  :error="passportsError"
+                  @close="hidePassports"
+                  @show-all-stages="show('none')"
+                />
+              </td>
+            </tr>
           </tbody>
         </table>
         <p v-if="report.agents.length === 0" class="py-6 text-center text-muted">
           No recruitment agents yet.
         </p>
-      </section>
-
-      <section
-        v-if="selectedAgent !== null"
-        class="glass-card mt-6 p-4 sm:p-6"
-        aria-labelledby="agent-passports-heading"
-        data-agent-passports
-      >
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="agent-passports-heading" class="text-lg font-semibold text-ink">
-            {{ selectedAgent === 'none' ? 'Passports without an agent' : passportAgent?.name }}
-            <span v-if="selectedBucket" class="text-sm font-normal text-muted">
-              · {{ BUCKET_LABELS[selectedBucket] }}</span
-            >
-          </h2>
-          <div class="flex flex-wrap items-center gap-3 text-sm">
-            <label v-if="selectedAgent !== 'none'" class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                :checked="scope === 'all'"
-                @change="scope = scope === 'all' ? 'current' : 'all'"
-              />
-              Include passports moved to another agent
-            </label>
-            <button
-              v-if="selectedBucket"
-              type="button"
-              class="font-semibold text-primary-700 hover:underline"
-              @click="show(selectedAgent)"
-            >
-              Show all stages
-            </button>
-            <button
-              type="button"
-              class="font-semibold text-primary-700 hover:underline"
-              @click="router.replace({ query: {} })"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-        <p v-if="passportsError" class="mt-4 text-red-700">{{ passportsError }}</p>
-        <p v-else-if="!passports" class="mt-4 text-muted">Loading…</p>
-        <p v-else-if="shownPassports.length === 0" class="mt-4 text-muted">No passports.</p>
-        <div v-else class="mt-4 overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-stroke text-xs tracking-wider text-muted uppercase">
-              <tr>
-                <th scope="col" class="py-2 pr-3 text-right font-semibold">No.</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Passport</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Reference</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Company</th>
-                <th scope="col" class="py-2 pr-3 font-semibold">Stage</th>
-                <template v-if="selectedAgent !== 'none'">
-                  <th scope="col" class="py-2 pr-3 font-semibold">From</th>
-                  <th scope="col" class="py-2 font-semibold">To</th>
-                </template>
-                <th v-else scope="col" class="py-2 font-semibold">Agent</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-stroke">
-              <tr v-for="p in shownPassports" :key="`${p.id}-${p.assignment?.id ?? 0}`">
-                <td class="py-2 pr-3 text-right tabular-nums">{{ p.entry_no }}</td>
-                <td class="py-2 pr-3">
-                  <RouterLink
-                    :to="{ name: 'passport-detail', params: { id: p.id } }"
-                    class="font-semibold text-primary-900 hover:underline"
-                    >{{ p.passport_name }}</RouterLink
-                  >
-                  <span class="block font-mono text-xs text-slate-600">{{
-                    p.passport_number
-                  }}</span>
-                </td>
-                <td class="py-2 pr-3">{{ p.reference ?? '—' }}</td>
-                <td class="py-2 pr-3">{{ p.company ?? '—' }}</td>
-                <td class="py-2 pr-3 whitespace-nowrap">{{ BUCKET_LABELS[p.bucket] }}</td>
-                <template v-if="selectedAgent !== 'none'">
-                  <td class="py-2 pr-3 whitespace-nowrap">
-                    {{ toDisplayDate(p.assignment?.assigned_date) }}
-                  </td>
-                  <td class="py-2 whitespace-nowrap">
-                    {{
-                      p.assignment?.status === 'pending'
-                        ? 'Waiting approval'
-                        : p.assignment?.is_current
-                          ? '(current)'
-                          : toDisplayDate(p.assignment?.ended_date)
-                    }}
-                  </td>
-                </template>
-                <td v-else class="py-2">
-                  {{ p.agent_status ? AGENT_STATUS_LABELS[p.agent_status] : '—' }}
-                  <span v-if="p.pending_agent" class="block text-xs text-muted">{{
-                    p.pending_agent
-                  }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <ListPager
+          v-else
+          :meta="agentsMeta"
+          :page-link="agentsPageLink"
+          noun="agents"
+          data-agents-pager
+        />
       </section>
     </template>
   </div>

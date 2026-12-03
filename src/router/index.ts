@@ -295,6 +295,33 @@ const router = createRouter({
     // Standard rates are on Party Rates now; keep old links working.
     { path: '/payment-report/rates', redirect: { name: 'accounts-party-rates' } },
     {
+      // Agent Payments (read-only): Settings → Permissions decides, so the admin and the super
+      // admin open it too, outside the accounts team's /accounts section.
+      path: '/accounts/agents',
+      meta: { requiresAuth: true, layout: 'staff' },
+      children: [
+        {
+          // What the company paid each recruitment agent (part payments; no rate, no due).
+          path: '',
+          name: 'accounts-agent-payments',
+          component: () => import('@/views/agents/AgentPaymentsView.vue'),
+          meta: {
+            permission: 'accounts.agent_payments',
+            title: staffTitle('Agent Payments'),
+          },
+        },
+        {
+          path: ':id(\\d+)',
+          name: 'accounts-agent-ledger',
+          component: () => import('@/views/agents/AgentLedgerView.vue'),
+          meta: {
+            permission: 'accounts.agent_payments',
+            title: staffTitle('Recruitment Agent ledger'),
+          },
+        },
+      ],
+    },
+    {
       // Accounts: parties / owners with their ledgers, and cash management, for the accounts
       // team (deleting parties and the opening balance: the accounts head). Admins only open
       // the Approvals page.
@@ -317,25 +344,6 @@ const router = createRouter({
         },
         // Standard rates are on Party Rates now.
         { path: 'standard-rates', redirect: { name: 'accounts-party-rates' } },
-        {
-          // What the company paid each recruitment agent (part payments; no rate, no due).
-          path: 'agents',
-          name: 'accounts-agent-payments',
-          component: () => import('@/views/agents/AgentPaymentsView.vue'),
-          meta: {
-            permission: 'accounts.agent_payments',
-            title: staffTitle('Recruitment Agent Payments'),
-          },
-        },
-        {
-          path: 'agents/:id(\\d+)',
-          name: 'accounts-agent-ledger',
-          component: () => import('@/views/agents/AgentLedgerView.vue'),
-          meta: {
-            permission: 'accounts.agent_payments',
-            title: staffTitle('Recruitment Agent ledger'),
-          },
-        },
         {
           // The page sets its own title from the party.
           path: 'parties/:id(\\d+)',

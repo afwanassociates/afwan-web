@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListPager from '@/components/accounts/ListPager.vue'
+import { usePerPage } from '@/composables/usePerPage'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import PartyFormDialog from '@/components/accounts/PartyFormDialog.vue'
@@ -6,6 +8,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { deleteParty, listParties, updateParty } from '@/api/accounts'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
+import { usePageHeading } from '@/composables/usePageHeading'
 import { balanceClass, formatBalance, formatMoney } from '@/lib/accounts'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { PARTY_DELETER_ROLES } from '@/lib/roles'
@@ -20,7 +23,12 @@ import type { Party, PartyType } from '@/types/accounts'
  * (de)activate. The accounts head may also delete a party or owner with no passports and
  * nothing in accounts (`can_delete`); any other one is deactivated instead.
  */
-const PER_PAGE = 15
+
+const HEADING = {
+  title: 'Party / Owner',
+  subtitle: 'Clients and owners with their balances. Open one to see its ledger.',
+}
+usePageHeading(() => HEADING)
 
 const route = useRoute()
 const router = useRouter()
@@ -87,6 +95,9 @@ const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 let requestId = 0
 
+/** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
+const perPage = usePerPage(() => load())
+
 async function load() {
   const id = ++requestId
   const q = query.value
@@ -98,7 +109,7 @@ async function load() {
       q: q.q || undefined,
       is_active: q.status === 'active' ? 1 : q.status === 'inactive' ? 0 : undefined,
       page: q.page,
-      per_page: PER_PAGE,
+      per_page: perPage.value,
     })
     if (id === requestId) list.value = result
   } catch (error) {
@@ -255,19 +266,10 @@ const loanBalance = (p: Party) =>
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Party / Owner</h1>
-        <p class="mt-1 text-sm text-muted">
-          Clients and owners with their balances. Open one to see its ledger.
-        </p>
-      </div>
-      <button type="button" class="btn btn-accent" data-create @click="openCreate">
-        New {{ noun }}
-      </button>
-    </div>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <div role="tablist" aria-label="Party type" class="mt-6 flex gap-2">
+    <div role="tablist" aria-label="Party type" class="flex gap-2">
       <RouterLink
         v-for="tab in tabs"
         :key="tab.type"
@@ -316,6 +318,15 @@ const loanBalance = (p: Party) =>
           @click="clearFilters"
         >
           Clear filters
+        </button>
+        <!-- New party / owner: on the right of the search row -->
+        <button
+          type="button"
+          class="btn btn-accent text-sm sm:ml-auto"
+          data-create
+          @click="openCreate"
+        >
+          New {{ noun }}
         </button>
       </div>
 
@@ -532,33 +543,7 @@ const loanBalance = (p: Party) =>
             </table>
           </div>
 
-          <nav
-            aria-label="Pagination"
-            class="mt-4 flex flex-col items-center justify-between gap-3 border-t border-stroke pt-4 sm:flex-row"
-          >
-            <p class="text-sm text-muted">
-              Showing {{ list.meta.from ?? 0 }}–{{ list.meta.to ?? 0 }} of {{ list.meta.total }}
-            </p>
-            <div v-if="list.meta.last_page > 1" class="flex items-center gap-2">
-              <RouterLink
-                v-if="list.meta.current_page > 1"
-                :to="pageLink(list.meta.current_page - 1)"
-                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50"
-              >
-                Previous
-              </RouterLink>
-              <span class="px-2 text-sm text-muted">
-                Page {{ list.meta.current_page }} of {{ list.meta.last_page }}
-              </span>
-              <RouterLink
-                v-if="list.meta.current_page < list.meta.last_page"
-                :to="pageLink(list.meta.current_page + 1)"
-                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50"
-              >
-                Next
-              </RouterLink>
-            </div>
-          </nav>
+          <ListPager :meta="list.meta" :page-link="pageLink" />
         </div>
       </div>
     </section>

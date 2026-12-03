@@ -6,7 +6,7 @@ import type { PassportOverview } from '@/types/passport'
 
 /**
  * Read-only passport overview (All Passports): a table on wide screens, cards on narrow
- * ones. No actions and no sorting (the API lists newest first). `linked` (default true)
+ * ones. The passport number sits under the name; Agent is the recruitment agent. No actions and no sorting (the API lists newest first). `linked` (default true)
  * links each name to the passport page; off for roles that cannot open it (accounts).
  */
 withDefaults(defineProps<{ entries: PassportOverview[]; linked?: boolean }>(), { linked: true })
@@ -22,11 +22,10 @@ const typeLabel = (type: string) => (type === 'agency' ? 'Agency' : 'Person')
 const headers = [
   'No.',
   'Passport name',
-  'Passport number',
   'Latest status',
+  'Agent',
   'Reference',
   'Company',
-  'Received',
   'Entered by',
 ]
 </script>
@@ -57,8 +56,14 @@ const headers = [
         <LatestStatusText :latest-status="entry.latest_status" />
       </div>
       <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-        <dt class="text-muted">Date of birth</dt>
-        <dd class="text-slate-800">{{ toDisplayDate(entry.date_of_birth) || '—' }}</dd>
+        <dt class="text-muted">Agent</dt>
+        <dd class="text-slate-800">
+          <template v-if="entry.agent">
+            {{ entry.agent.name }}
+            <span v-if="entry.agent.pending" class="text-xs text-muted">(waiting approval)</span>
+          </template>
+          <template v-else>—</template>
+        </dd>
         <dt class="text-muted">Reference</dt>
         <dd class="text-slate-800">
           <template v-if="entry.reference">
@@ -72,8 +77,6 @@ const headers = [
           {{ entry.company.name }}
           <span class="text-xs text-muted">· {{ entry.company.country.name }}</span>
         </dd>
-        <dt class="text-muted">Received</dt>
-        <dd class="text-slate-800">{{ toDisplayDate(entry.passport_received_date) }}</dd>
         <dt class="text-muted">Entered by</dt>
         <dd class="text-slate-800">
           {{ entry.entered_by?.name ?? '—' }}
@@ -114,15 +117,26 @@ const headers = [
             <span v-else class="font-semibold text-primary-900" data-name>
               {{ entry.passport_name }}
             </span>
-            <span v-if="entry.date_of_birth" class="block text-xs text-muted">
-              Born {{ toDisplayDate(entry.date_of_birth) }}
+            <span
+              class="block font-mono text-xs tracking-wider text-slate-600"
+              data-passport-number
+            >
+              {{ entry.passport_number }}
             </span>
           </td>
-          <td class="py-3 pr-4 font-mono tracking-wider whitespace-nowrap text-slate-800">
-            {{ entry.passport_number }}
-          </td>
-          <td class="py-3 pr-4 whitespace-nowrap">
+          <!-- Wraps to two lines instead of one long line (e.g. "Visa issued - BMET and flight pending"). -->
+          <td class="max-w-56 min-w-40 py-3 pr-4" data-cell="status">
             <LatestStatusText :latest-status="entry.latest_status" />
+          </td>
+          <td class="py-3 pr-4 text-slate-800" data-cell="agent">
+            <template v-if="entry.agent">
+              {{ entry.agent.name }}
+              <span class="block text-xs text-muted">
+                {{ entry.agent.code
+                }}<template v-if="entry.agent.pending"> · waiting approval</template>
+              </span>
+            </template>
+            <template v-else>—</template>
           </td>
           <td class="py-3 pr-4 text-slate-800">
             <template v-if="entry.reference">
@@ -134,9 +148,6 @@ const headers = [
           <td class="py-3 pr-4 text-slate-800">
             {{ entry.company.name }}
             <span class="block text-xs text-muted">{{ entry.company.country.name }}</span>
-          </td>
-          <td class="py-3 pr-4 whitespace-nowrap text-slate-800">
-            {{ toDisplayDate(entry.passport_received_date) }}
           </td>
           <td class="py-3 whitespace-nowrap text-slate-800">
             {{ entry.entered_by?.name ?? '—' }}

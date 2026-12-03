@@ -273,28 +273,6 @@ function onReferenceSelected(value: ReferenceSummary | null) {
   router.replace({ query: queryWith({ reference_id: value?.id ?? null }) })
 }
 
-function clearFilters() {
-  search.value = ''
-  selectedCompany.value = null
-  selectedReference.value = null
-  receiveDateFrom.value = ''
-  receiveDateTo.value = ''
-  bookingDateFrom.value = ''
-  bookingDateTo.value = ''
-  debouncedSearch.cancel()
-  router.replace({
-    query: queryWith({
-      q: '',
-      company_id: null,
-      reference_id: null,
-      receive_date_from: '',
-      receive_date_to: '',
-      booking_date_from: '',
-      booking_date_to: '',
-    }),
-  })
-}
-
 watch(filters, (f) => {
   if (f.q !== search.value.trim()) search.value = f.q
   if (!f.company_id && selectedCompany.value) selectedCompany.value = null
@@ -1260,35 +1238,11 @@ function afterReturn() {
     </div>
 
     <template v-else-if="step">
-      <div class="mt-6 flex flex-wrap items-end justify-end gap-4" data-page-header>
-        <!-- The title and description show in the header bar; this heading is for screen readers. -->
-        <h1 class="sr-only" data-step-title>{{ step.label }}</h1>
-        <!-- The current tab, with the same searches as the list. -->
-        <button
-          v-if="can('reports.export')"
-          type="button"
-          class="btn btn-white text-sm"
-          :disabled="isExporting || !list"
-          data-export
-          @click="exportCsv"
-        >
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
-          </svg>
-          {{ isExporting ? 'Exporting…' : 'Export CSV' }}
-        </button>
-      </div>
+      <!-- The title and description show in the header bar; this heading is for screen readers. -->
+      <h1 class="sr-only" data-step-title>{{ step.label }}</h1>
 
       <section class="glass-card mt-6 p-4 sm:p-6">
+        <!-- The tabs -->
         <div class="-mx-4 overflow-x-auto border-b border-stroke px-4 sm:-mx-6 sm:px-6">
           <div role="tablist" :aria-label="`${step.label} status`" class="flex min-w-max gap-1">
             <button
@@ -1333,45 +1287,66 @@ function afterReturn() {
           :aria-labelledby="`step-tab-${activeTab}`"
           class="pt-5"
         >
-          <!-- The agent cards, then the Search filter button (shows the search fields) -->
-          <AgentFilterBar v-model="agentFilter" :counts="agentCounts" class="mb-3" />
-          <div class="flex flex-wrap items-center gap-3" data-filter-bar>
-            <button
-              type="button"
-              class="btn btn-primary text-sm"
-              :aria-expanded="filtersOpen"
-              aria-controls="step-filters"
-              data-filters-toggle
-              @click="filtersOpen = !filtersOpen"
-            >
-              <svg
-                class="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
+          <!-- One row: the recruitment agent box (fills the space), then Search filter and Export CSV -->
+          <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+            <AgentFilterBar
+              v-model="agentFilter"
+              :counts="agentCounts"
+              compact
+              class="min-w-0 lg:flex-1"
+            />
+            <div class="flex shrink-0 flex-wrap items-center gap-3 lg:justify-end" data-filter-bar>
+              <button
+                type="button"
+                class="btn btn-primary text-sm"
+                :aria-expanded="filtersOpen"
+                aria-controls="step-filters"
+                data-filters-toggle
+                @click="filtersOpen = !filtersOpen"
               >
-                <path d="M3 5h18M6 12h12M10 19h4" />
-              </svg>
-              Search filter
-              <span
-                v-if="searchCount"
-                class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
-                data-filters-count
-                >{{ searchCount }}</span
+                <svg
+                  class="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 5h18M6 12h12M10 19h4" />
+                </svg>
+                Search filter
+                <span
+                  v-if="searchCount"
+                  class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
+                  data-filters-count
+                  >{{ searchCount }}</span
+                >
+              </button>
+              <button
+                v-if="can('reports.export')"
+                type="button"
+                class="btn btn-white text-sm"
+                :disabled="isExporting || !list"
+                data-export
+                @click="exportCsv"
               >
-            </button>
-            <button
-              v-if="hasFilters"
-              type="button"
-              class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-              @click="clearFilters"
-            >
-              Clear searches
-            </button>
+                <svg
+                  class="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+                </svg>
+                {{ isExporting ? 'Exporting…' : 'Export CSV' }}
+              </button>
+            </div>
           </div>
 
           <!-- Search: name / passport number, company and reference (combined with the tab) -->
@@ -1390,7 +1365,7 @@ function afterReturn() {
                   v-model="search"
                   type="search"
                   autocomplete="off"
-                  placeholder="Name or passport number"
+                  placeholder="SL, name or passport number"
                   :class="inputClass"
                   data-search
                   @input="debouncedSearch.run()"

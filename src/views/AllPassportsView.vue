@@ -21,7 +21,12 @@ import { useAuthStore } from '@/stores/auth'
 import { useWorkflowStore } from '@/stores/workflow'
 import { usePageHeading } from '@/composables/usePageHeading'
 import type { Paginated } from '@/types/auth'
-import type { CompanySummary, PassportOverview, ReferenceSummary } from '@/types/passport'
+import type {
+  CompanySummary,
+  PassportFilters,
+  PassportOverview,
+  ReferenceSummary,
+} from '@/types/passport'
 
 /** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
 const perPage = usePerPage(() => load())
@@ -89,14 +94,37 @@ const dateToId = useId()
 
 const workflow = useWorkflowStore()
 
-/** Every step from the workflow (labels from the API), then Completed. */
+/**
+ * The Step filter: every step in order, the Entry list, Medical split into pending / fit /
+ * unfit, the record steps (Calling, Visa, …), then Returned. No "Completed": Flight is the
+ * last step.
+ */
 const stageOptions = computed(() => [
   ...[...(workflow.summary?.steps ?? [])]
     .filter((s) => s.enabled)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((s) => ({ value: s.key, label: s.label })),
-  { value: 'completed', label: 'Completed' },
+    .flatMap((s) =>
+      s.key === 'passport'
+        ? [{ value: 'passport', label: 'Entry list' }]
+        : s.key === 'medical'
+          ? [
+              { value: 'medical_pending', label: 'Medical pending' },
+              { value: 'medical_fit', label: 'Medical fit' },
+              { value: 'medical_unfit', label: 'Medical unfit' },
+            ]
+          : [{ value: s.key, label: s.label }],
+    ),
+  { value: 'returned', label: 'Returned' },
 ])
+
+/** The API filters for a Step choice (?stage= in the address). */
+function stepParams(step: string): Pick<PassportFilters, 'stage' | 'stage_status' | 'returned'> {
+  if (!step) return {}
+  if (step === 'returned') return { returned: 1 }
+  const medical = /^medical_(pending|fit|unfit)$/.exec(step)
+  if (medical) return { stage: 'medical', stage_status: medical[1] }
+  return { stage: step }
+}
 
 const DATE_OPTIONS = [
   { value: '', label: 'Any time' },
@@ -266,7 +294,7 @@ async function exportCsv() {
       q: f.q || undefined,
       reference_id: f.reference_id ?? undefined,
       company_id: f.company_id ?? undefined,
-      stage: f.stage || undefined,
+      ...stepParams(f.stage),
       status_date_from: statusDates.value.from,
       status_date_to: statusDates.value.to,
     })
@@ -290,7 +318,7 @@ async function load() {
       q: f.q || undefined,
       reference_id: f.reference_id ?? undefined,
       company_id: f.company_id ?? undefined,
-      stage: f.stage || undefined,
+      ...stepParams(f.stage),
       status_date_from: statusDates.value.from,
       status_date_to: statusDates.value.to,
       page: f.page,
@@ -428,7 +456,7 @@ const inputClass =
               v-model="search"
               type="search"
               autocomplete="off"
-              placeholder="Name or passport number"
+              placeholder="SL, name or passport number"
               :class="inputClass"
               data-search
               @input="searchDebounce.run()"

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId } from 'vue'
+import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ListPager from '@/components/accounts/ListPager.vue'
 import PartyRateDialog from '@/components/accounts/PartyRateDialog.vue'
 import StandardRateDialog from '@/components/accounts/StandardRateDialog.vue'
 import { fetchPassportRates } from '@/api/accounts'
+import { usePageHeading } from '@/composables/usePageHeading'
+import { usePerPage } from '@/composables/usePerPage'
 import { formatMoney } from '@/lib/accounts'
 import { countryName } from '@/lib/companyReport'
 import { errorMessage } from '@/lib/errors'
@@ -24,13 +27,21 @@ type Tab = 'party' | 'standard'
 type Company = PassportRates['companies'][number]
 type PartyRate = PassportRates['references'][number]
 
+const HEADING = {
+  title: 'Party Rates',
+  subtitle: "A party's own rate for a company, else the company's standard rate.",
+}
+usePageHeading(() => HEADING)
+
 const route = useRoute()
 const router = useRouter()
 const ids = { tabs: useId(), party: useId(), standard: useId() }
 
 const tab = computed<Tab>(() => (route.query.tab === 'standard' ? 'standard' : 'party'))
 function setTab(value: Tab) {
-  router.replace({ query: { ...route.query, tab: value === 'party' ? undefined : value } })
+  router.replace({
+    query: { ...route.query, tab: value === 'party' ? undefined : value, page: undefined },
+  })
 }
 /** Arrow keys move between the tabs. */
 function onTabKey(event: KeyboardEvent) {
@@ -106,6 +117,36 @@ const companies = computed(() => {
   const list = rates.value?.companies ?? []
   return q ? list.filter((c) => c.name.toLowerCase().includes(q)) : list
 })
+
+/*
+ * Pagination of the standard rates (every company is loaded at once, so pages are cut here):
+ * the page lives in the URL (?page=), the rows per page are the shared choice.
+ */
+const perPage = usePerPage(() => undefined)
+const lastPage = computed(() => Math.max(1, Math.ceil(companies.value.length / perPage.value)))
+const standardPage = computed(() => {
+  const n = Number(route.query.page)
+  return Number.isInteger(n) && n > 1 ? Math.min(n, lastPage.value) : 1
+})
+const pagedCompanies = computed(() =>
+  companies.value.slice(
+    (standardPage.value - 1) * perPage.value,
+    standardPage.value * perPage.value,
+  ),
+)
+const standardMeta = computed(() => ({
+  current_page: standardPage.value,
+  last_page: lastPage.value,
+  per_page: perPage.value,
+  total: companies.value.length,
+}))
+const standardPageLink = (page: number) => ({
+  query: { ...route.query, page: page > 1 ? String(page) : undefined },
+})
+// A new search starts on page 1.
+watch(standardFilter, () => {
+  if (route.query.page) router.replace({ query: { ...route.query, page: undefined } })
+})
 const withRate = computed(
   () => (rates.value?.companies ?? []).filter((c) => c.rate !== null).length,
 )
@@ -128,27 +169,24 @@ const inputClass =
   'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
 const tabClass = (active: boolean) =>
   [
-    '-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold whitespace-nowrap',
+    'flex min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition',
     active
-      ? 'border-primary-800 text-primary-900'
-      : 'border-transparent text-muted hover:border-slate-300 hover:text-primary-800',
+      ? 'bg-white text-primary-900 shadow-sm ring-1 ring-slate-200'
+      : 'text-slate-600 hover:bg-white/60 hover:text-primary-800',
   ].join(' ')
 const countClass = (active: boolean) =>
   [
-    'ml-1.5 rounded-full px-2 py-0.5 text-xs tabular-nums',
+    'rounded-full px-2 py-0.5 text-xs tabular-nums',
     active ? 'bg-primary-900 text-white' : 'bg-slate-100 text-slate-700',
   ].join(' ')
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl">
-    <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Party Rates</h1>
-    <p class="mt-1 text-sm text-muted">
-      The price per passport: a party's own rate for a company if it has one, else the company's
-      standard rate. A passport keeps the price it got when it was entered.
-    </p>
+  <div class="mx-auto max-w-7xl">
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <div v-if="loadError" role="alert" class="glass-card mt-6 space-y-4 p-6 text-center">
+    <div v-if="loadError" role="alert" class="glass-card space-y-4 p-6 text-center">
       <p class="text-red-700">{{ loadError }}</p>
       <button type="button" class="btn btn-primary text-sm" @click="load">Try again</button>
     </div>
@@ -156,7 +194,7 @@ const countClass = (active: boolean) =>
     <template v-else>
       <p
         v-if="unpriced > 0"
-        class="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
         data-unpriced
       >
         {{ unpriced }} passport{{ unpriced === 1 ? ' has' : 's have' }} no price yet, so cash cannot
@@ -164,9 +202,9 @@ const countClass = (active: boolean) =>
         the party's rate) and they get it.
       </p>
 
-      <!-- Tabs -->
+      <!-- Tabs: a full-width two-part switch -->
       <div
-        class="mt-6 flex gap-1 overflow-x-auto border-b border-stroke"
+        class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-slate-200"
         role="tablist"
         aria-label="Rates"
         data-tabs
@@ -397,7 +435,7 @@ const countClass = (active: boolean) =>
                 </tr>
               </thead>
               <tbody class="divide-y divide-stroke">
-                <tr v-for="c in companies" :key="c.id" :data-company="c.id">
+                <tr v-for="c in pagedCompanies" :key="c.id" :data-company="c.id">
                   <th scope="row" :class="[td, 'text-left font-semibold text-ink']">
                     {{ c.name }}
                     <span class="block text-xs font-normal text-muted">
@@ -442,6 +480,12 @@ const countClass = (active: boolean) =>
               </tbody>
             </table>
           </div>
+          <ListPager
+            v-if="companies.length"
+            :meta="standardMeta"
+            :page-link="standardPageLink"
+            :noun="companies.length === 1 ? 'company' : 'companies'"
+          />
         </template>
       </section>
     </template>

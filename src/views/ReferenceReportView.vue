@@ -12,6 +12,7 @@ import {
   fetchReportReferences,
 } from '@/api/reports'
 import { useToast } from '@/composables/useToast'
+import { usePageHeading } from '@/composables/usePageHeading'
 import {
   COUNT_COLUMNS,
   REFERENCE_SORTABLE,
@@ -71,6 +72,12 @@ const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 const isExporting = ref(false)
 
+const HEADING = {
+  title: 'References',
+  subtitle: 'Passports per reference (person or agency).',
+}
+usePageHeading(() => HEADING)
+
 /* ---------- Filters (in the URL) ---------- */
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -94,9 +101,15 @@ const params = computed<ReferenceReportParams>(() => {
 })
 
 const sort = computed(() => parseSort(route.query.sort, REFERENCE_SORTABLE))
-const hasFilters = computed(() =>
-  Boolean(params.value.reference_id || params.value.company_id || params.value.type),
+/** How many filters are in use: reference, company and type. */
+const searchCount = computed(
+  () =>
+    [params.value.reference_id, params.value.company_id, params.value.type].filter(Boolean).length,
 )
+const hasFilters = computed(() => searchCount.value > 0)
+
+/** The filter fields are shown on demand (Search filter); open while any is in use. */
+const filtersOpen = ref(hasFilters.value)
 
 /** The chosen reference and company; after a reload their names come from the report. */
 const selectedReference = ref<ReferenceSummary | null>(null)
@@ -229,65 +242,105 @@ const sortButton =
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">References</h1>
-        <p class="mt-1 text-sm text-muted">Passports per reference (person or agency).</p>
-      </div>
-      <button
-        v-if="can('reports.export')"
-        type="button"
-        class="btn btn-white text-sm"
-        :disabled="isExporting || !report"
-        data-export
-        @click="exportCsv"
-      >
-        <svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
-        </svg>
-        {{ isExporting ? 'Exporting…' : 'Export CSV' }}
-      </button>
-    </div>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <section class="glass-card mt-6 p-4 sm:p-6" aria-label="References">
-      <!-- Filters -->
-      <div role="search" class="flex flex-wrap items-end gap-4">
-        <div class="w-full sm:w-72">
-          <SearchSelect
-            :model-value="selectedReference"
-            :fetch="fetchReferences"
-            :subtitle-of="referenceSubtitle"
-            label="Filter by reference"
-            placeholder="Search reference…"
-            none-label="All references"
-            clearable
-            data-reference-filter
-            @update:model-value="onReferenceSelected"
-          />
+    <section class="glass-card p-4 sm:p-6" aria-label="References">
+      <!-- Search filter (shows the search fields) on the left, Export CSV on the right -->
+      <div class="flex flex-wrap items-center justify-between gap-3" data-toolbar>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            class="btn btn-primary text-sm"
+            :aria-expanded="filtersOpen"
+            aria-controls="references-filters"
+            data-filters-toggle
+            @click="filtersOpen = !filtersOpen"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 5h18M6 12h12M10 19h4" />
+            </svg>
+            Search filter
+            <span
+              v-if="searchCount"
+              class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
+              data-filters-count
+              >{{ searchCount }}</span
+            >
+          </button>
+          <button
+            v-if="hasFilters"
+            type="button"
+            class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
+            data-clear-filters
+            @click="clearFilters"
+          >
+            Clear filters
+          </button>
         </div>
-        <div class="w-full sm:w-72">
-          <SearchSelect
-            :model-value="selectedCompany"
-            :fetch="fetchCompanies"
-            :subtitle-of="companySubtitle"
-            label="Filter by company"
-            placeholder="Search company…"
-            none-label="All companies"
-            clearable
-            data-company-filter
-            @update:model-value="onCompanySelected"
-          />
-        </div>
-        <div class="w-full sm:w-44">
+        <button
+          v-if="can('reports.export')"
+          type="button"
+          class="btn btn-white text-sm"
+          :disabled="isExporting || !report"
+          data-export
+          @click="exportCsv"
+        >
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+          </svg>
+          {{ isExporting ? 'Exporting…' : 'Export CSV' }}
+        </button>
+      </div>
+
+      <div
+        v-show="filtersOpen"
+        id="references-filters"
+        role="search"
+        class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        data-filters
+      >
+        <SearchSelect
+          :model-value="selectedReference"
+          :fetch="fetchReferences"
+          :subtitle-of="referenceSubtitle"
+          label="Filter by reference"
+          placeholder="Search reference…"
+          none-label="All references"
+          clearable
+          data-reference-filter
+          @update:model-value="onReferenceSelected"
+        />
+        <SearchSelect
+          :model-value="selectedCompany"
+          :fetch="fetchCompanies"
+          :subtitle-of="companySubtitle"
+          label="Filter by company"
+          placeholder="Search company…"
+          none-label="All companies"
+          clearable
+          data-company-filter
+          @update:model-value="onCompanySelected"
+        />
+        <div>
           <label :for="typeId" class="block text-sm font-medium text-slate-700">Type</label>
           <select :id="typeId" v-model="type" :class="inputClass" data-type-filter>
             <option value="">All</option>
@@ -295,15 +348,6 @@ const sortButton =
             <option value="agency">Agency</option>
           </select>
         </div>
-        <button
-          v-if="hasFilters"
-          type="button"
-          class="pb-3 text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-          data-clear-filters
-          @click="clearFilters"
-        >
-          Clear filters
-        </button>
       </div>
 
       <div class="mt-6 border-t border-stroke pt-2" :aria-busy="isLoading">

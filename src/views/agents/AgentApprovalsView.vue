@@ -3,6 +3,7 @@ import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import PerPageSelect from '@/components/PerPageSelect.vue'
+import AgentFilterBar from '@/components/agents/AgentFilterBar.vue'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import {
   approveAgentAssignment,
@@ -26,7 +27,7 @@ import { BUCKET_LABELS } from '@/lib/agents'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import type { Paginated } from '@/types/auth'
-import type { AgentAssignment, AssignmentStatus } from '@/types/agents'
+import type { AgentAssignment, AgentTabCounts, AssignmentStatus } from '@/types/agents'
 
 /**
  * Agent Approvals (the Operations Head): recruitment agent assignments and changes sent by data
@@ -93,6 +94,16 @@ async function loadAgentCounts() {
   }
 }
 
+/** The agent dropdown (the same toolbar as the passport flow pages). */
+const approvalCounts = computed<AgentTabCounts>(() => ({
+  none: 0,
+  approved: agentTotal.value,
+  agents: agentCounts.value.map((a) => ({ ...a, is_active: true })),
+}))
+const agentModel = computed<number | 'none' | null>({
+  get: () => agentId.value,
+  set: (v) => setAgent(typeof v === 'number' ? v : null),
+})
 function setAgent(id: number | null) {
   router.replace({ query: id ? { tab: 'approved', agent: String(id) } : { tab: 'approved' } })
 }
@@ -309,10 +320,6 @@ const tabClass = (active: boolean) =>
   active
     ? 'bg-primary-900 text-white'
     : 'bg-white text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50'
-const agentChip = (active: boolean) =>
-  active
-    ? 'bg-primary-900 text-white'
-    : 'bg-white text-primary-900 ring-1 ring-slate-300 hover:bg-primary-50'
 const actionClass =
   'rounded-md px-2 py-1.5 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 disabled:opacity-50'
 </script>
@@ -385,42 +392,14 @@ const actionClass =
       </div>
 
       <!-- Approved agent: agent-wise, one agent at a time -->
-      <div
+      <AgentFilterBar
         v-if="tab === 'approved' && agentCounts.length"
-        class="mt-4 flex flex-wrap gap-2 rounded-xl bg-surface p-3"
-        role="group"
-        aria-label="Recruitment agent"
+        v-model="agentModel"
+        :counts="approvalCounts"
+        compact
+        class="mt-4"
         data-approved-agents
-      >
-        <button
-          type="button"
-          class="rounded-lg px-3 py-2 text-left text-sm"
-          :class="agentChip(agentId === null)"
-          :aria-pressed="agentId === null"
-          data-agent="all"
-          @click="setAgent(null)"
-        >
-          <span class="font-semibold">All agents</span>
-          <span class="ml-1 tabular-nums">({{ agentTotal }})</span>
-        </button>
-        <button
-          v-for="a in agentCounts"
-          :key="a.id"
-          type="button"
-          class="rounded-lg px-3 py-2 text-left text-sm"
-          :class="agentChip(agentId === a.id)"
-          :aria-pressed="agentId === a.id"
-          :data-agent="a.id"
-          @click="setAgent(a.id)"
-        >
-          <span class="font-semibold">{{ a.name }}</span>
-          <span v-if="a.is_own" class="ml-1 text-xs font-semibold">(Own)</span>
-          <span class="ml-1 tabular-nums">({{ a.count }})</span>
-          <span class="block text-xs" :class="agentId === a.id ? 'text-white/80' : 'text-muted'"
-            >{{ a.code }} · RL {{ a.rl_number }}</span
-          >
-        </button>
-      </div>
+      />
 
       <!-- Waiting for approval: one reference at a time, and approve all of it -->
       <div

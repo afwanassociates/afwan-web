@@ -8,6 +8,7 @@ import CashReceiptFormDialog from '@/components/accounts/CashReceiptFormDialog.v
 import OwnerLoanBillDialog from '@/components/accounts/OwnerLoanBillDialog.vue'
 import { deleteOwnerLoanBill, getOwnerLoans } from '@/api/accounts'
 import { useToast } from '@/composables/useToast'
+import { usePageHeading } from '@/composables/usePageHeading'
 import { formatMoney } from '@/lib/accounts'
 import { openBillCopy } from '@/lib/billCopy'
 import { toDisplayDate } from '@/lib/dates'
@@ -31,6 +32,12 @@ import type {
  * puts into the company.
  */
 const toast = useToast()
+
+const HEADING = {
+  title: 'Owner loans',
+  subtitle: 'Money lent to owners, settled by bills or returned money. Capital is separate.',
+}
+usePageHeading(() => HEADING)
 
 const report = shallowRef<OwnerLoanReport | null>(null)
 const isLoading = ref(false)
@@ -192,32 +199,16 @@ const actionClass =
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Owner loans</h1>
-        <p class="mt-1 max-w-3xl text-sm text-muted">
-          Money the company lends an owner (from cash, bank or mobile banking). The owner settles it
-          by showing company bills paid with it (with a bill copy) or by returning the money.
-          Capital is separate.
-        </p>
-      </div>
-      <button type="button" class="btn btn-accent" data-give-loan @click="loanFormOpen = true">
-        Give owner loan
-      </button>
-    </div>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <div
-      v-if="loadError"
-      role="alert"
-      class="glass-card mt-6 space-y-4 p-10 text-center"
-      data-error
-    >
+    <div v-if="loadError" role="alert" class="glass-card space-y-4 p-10 text-center" data-error>
       <p class="text-red-700">{{ loadError }}</p>
       <button type="button" class="btn btn-primary text-sm" @click="load">Try again</button>
     </div>
 
     <template v-else-if="report">
-      <dl class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-summary>
+      <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-summary>
         <div class="glass-card p-4" data-total-capital>
           <dt class="text-xs font-semibold tracking-wider text-muted uppercase">Total capital</dt>
           <dd class="mt-1 text-lg font-bold text-ink tabular-nums">
@@ -291,6 +282,15 @@ const actionClass =
             @click="clearFilters"
           >
             Clear filters
+          </button>
+          <!-- Give owner loan: on the right of the filter row -->
+          <button
+            type="button"
+            class="btn btn-accent text-sm sm:ml-auto"
+            data-give-loan
+            @click="loanFormOpen = true"
+          >
+            Give owner loan
           </button>
         </div>
 

@@ -498,7 +498,7 @@ const td = 'py-3 pr-4 text-slate-800'
               v-model="search"
               type="search"
               autocomplete="off"
-              placeholder="Name or passport number"
+              placeholder="SL, name or passport number"
               :class="inputClass"
               data-search
               @input="searchDebounce.run()"

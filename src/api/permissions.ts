@@ -8,6 +8,10 @@ export interface PermissionPage {
   key: string
   label: string
   group: string
+  /** A page, or an action shown under its page (the API sends them in that order). */
+  kind?: 'page' | 'action'
+  /** An action's page key; 'flow.steps': every step page; null: the whole group. */
+  parent?: string | null
   /** available: the role reaches the page or action's screen (else it cannot be given). */
   roles: Record<string, { allowed: boolean; default: boolean; available?: boolean }>
 }

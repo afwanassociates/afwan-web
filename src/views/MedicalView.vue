@@ -19,7 +19,7 @@ import type { PassportColumn } from '@/lib/passportColumns'
 import { searchCompanies } from '@/api/companies'
 import { searchMedicalCenters } from '@/api/medicalCenters'
 import { cancelMedicalResult, recordMedicalResult } from '@/api/medical'
-import { listPassports, updateEntryMode } from '@/api/passports'
+import { downloadMedicalCsv, listPassports, updateEntryMode } from '@/api/passports'
 import { useToast } from '@/composables/useToast'
 import { toDisplayDate } from '@/lib/dates'
 import { useDebounce } from '@/composables/useDebounce'
@@ -263,27 +263,6 @@ function applyDateFilters() {
   })
 }
 
-function clearFilters() {
-  search.value = ''
-  selectedCompany.value = null
-  reference.value = ''
-  selectedMedicalCenter.value = null
-  medicalDateFrom.value = ''
-  medicalDateTo.value = ''
-  debouncedSearch.cancel()
-  debouncedReference.cancel()
-  router.replace({
-    query: queryWith({
-      q: '',
-      company_id: null,
-      reference: '',
-      medical_center_id: null,
-      medical_date_from: '',
-      medical_date_to: '',
-    }),
-  })
-}
-
 // Back / forward: show what the URL says.
 watch(filters, (f) => {
   if (f.q !== search.value.trim()) search.value = f.q
@@ -317,6 +296,36 @@ const agentFilter = computed({
 })
 
 const showMarks = computed(() => MARK_TABS.includes(tab.value.key))
+
+/* ---------- Export CSV: the current tab with the same searches and agent ---------- */
+
+const isExporting = ref(false)
+
+async function exportCsv() {
+  if (isExporting.value) return
+  isExporting.value = true
+  const f = filters.value
+  try {
+    const fileName = await downloadMedicalCsv({
+      medical_status: tab.value.status,
+      q: f.q || undefined,
+      company_id: f.company_id ?? undefined,
+      recruitment_agent_id: f.agent ?? undefined,
+      ...(tab.value.key === 'pending'
+        ? {
+            medical_center_id: f.medical_center_id ?? undefined,
+            medical_date_from: f.medical_date_from || undefined,
+            medical_date_to: f.medical_date_to || undefined,
+          }
+        : { reference: f.reference || undefined }),
+    })
+    toast.success(`Downloaded ${fileName}.`)
+  } catch (error) {
+    toast.error(errorMessage(error, 'Could not export the passports. Please try again.'))
+  } finally {
+    isExporting.value = false
+  }
+}
 
 async function load() {
   const id = ++requestId
@@ -700,6 +709,7 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
     <h1 class="sr-only">Medical</h1>
 
     <section class="glass-card mt-6 p-4 sm:p-6">
+      <!-- The tabs -->
       <div class="-mx-4 overflow-x-auto border-b border-stroke px-4 sm:-mx-6 sm:px-6">
         <div role="tablist" aria-label="Medical status" class="flex min-w-max gap-1">
           <button
@@ -743,45 +753,66 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
         :aria-labelledby="`medical-tab-${tab.key}`"
         class="pt-5"
       >
-        <!-- The agent cards, then the Search filter button (shows the search fields) -->
-        <AgentFilterBar v-model="agentFilter" :counts="agentCounts" class="mb-3" />
-        <div class="flex flex-wrap items-center gap-3" data-filter-bar>
-          <button
-            type="button"
-            class="btn btn-primary text-sm"
-            :aria-expanded="filtersOpen"
-            aria-controls="medical-filters"
-            data-filters-toggle
-            @click="filtersOpen = !filtersOpen"
-          >
-            <svg
-              class="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+        <!-- One row: the recruitment agent box (fills the space), then Search filter and Export CSV -->
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+          <AgentFilterBar
+            v-model="agentFilter"
+            :counts="agentCounts"
+            compact
+            class="min-w-0 lg:flex-1"
+          />
+          <div class="flex shrink-0 flex-wrap items-center gap-3 lg:justify-end" data-filter-bar>
+            <button
+              type="button"
+              class="btn btn-primary text-sm"
+              :aria-expanded="filtersOpen"
+              aria-controls="medical-filters"
+              data-filters-toggle
+              @click="filtersOpen = !filtersOpen"
             >
-              <path d="M3 5h18M6 12h12M10 19h4" />
-            </svg>
-            Search filter
-            <span
-              v-if="searchCount"
-              class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
-              data-filters-count
-              >{{ searchCount }}</span
+              <svg
+                class="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 5h18M6 12h12M10 19h4" />
+              </svg>
+              Search filter
+              <span
+                v-if="searchCount"
+                class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
+                data-filters-count
+                >{{ searchCount }}</span
+              >
+            </button>
+            <button
+              v-if="can('reports.export')"
+              type="button"
+              class="btn btn-white text-sm"
+              :disabled="isExporting || !list"
+              data-export
+              @click="exportCsv"
             >
-          </button>
-          <button
-            v-if="hasFilters"
-            type="button"
-            class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-            @click="clearFilters"
-          >
-            Clear searches
-          </button>
+              <svg
+                class="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14" />
+              </svg>
+              {{ isExporting ? 'Exporting…' : 'Export CSV' }}
+            </button>
+          </div>
         </div>
 
         <div v-show="filtersOpen" id="medical-filters" role="search" class="mt-4 space-y-4">
@@ -799,7 +830,7 @@ function afterReturnMany(result: Parameters<typeof bulkReturn.done>[0]) {
                 v-model="search"
                 type="search"
                 autocomplete="off"
-                placeholder="Name or passport number"
+                placeholder="SL, name or passport number"
                 :class="inputClass"
                 data-search
                 @input="debouncedSearch.run()"

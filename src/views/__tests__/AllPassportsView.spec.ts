@@ -274,11 +274,10 @@ describe('All Passports (read-only overview)', () => {
     expect(wrapper.findAll('thead th').map((th) => th.text().trim())).toEqual([
       'No.',
       'Passport name',
-      'Passport number',
       'Latest status',
+      'Agent',
       'Reference',
       'Company',
-      'Received',
       'Entered by',
     ])
     expect(wrapper.find('[data-mode="compact"]').exists()).toBe(false)
@@ -288,7 +287,10 @@ describe('All Passports (read-only overview)', () => {
     expect(card).not.toContain('Bangladesh') // the passport's country
 
     const row = wrapper.get('tr[data-row]')
-    expect(row.text()).toContain('Born 17-05-1990')
+    // The passport number sits under the name (no Born line, no column of its own).
+    expect(row.get('[data-passport-number]').text()).toBe('PR8212426')
+    expect(row.text()).not.toContain('Born')
+    expect(row.get('[data-cell="agent"]').text()).toBe('—')
     expect(row.get('[data-status-text]').text()).toBe('Medical: Unfit')
     expect(row.find('[data-expiry-badge]').exists()).toBe(false)
     expect(row.text()).not.toContain('29-09-2031')
@@ -365,7 +367,7 @@ describe('All Passports (read-only overview)', () => {
     const stageSelect = () => wrapper.get<HTMLSelectElement>('select[data-stage-filter]')
     const dateSelect = () => wrapper.get<HTMLSelectElement>('select[data-date-filter]')
 
-    it('lists every enabled step from the workflow, then Completed', async () => {
+    it('lists every step: Entry list, Medical pending / fit / unfit, then Returned (no Completed)', async () => {
       await mountPage()
 
       expect(
@@ -374,15 +376,27 @@ describe('All Passports (read-only overview)', () => {
           .map((o) => [o.attributes('value'), o.text()]),
       ).toEqual([
         ['', 'All steps'],
-        ['passport', 'Passport'],
-        ['medical', 'Medical'],
-        ['completed', 'Completed'],
+        ['passport', 'Entry list'],
+        ['medical_pending', 'Medical pending'],
+        ['medical_fit', 'Medical fit'],
+        ['medical_unfit', 'Medical unfit'],
+        ['returned', 'Returned'],
       ])
       expect(
         dateSelect()
           .findAll('option')
           .map((o) => o.text()),
       ).toEqual(['Any time', 'Today', 'This week', 'This month', 'Custom range'])
+    })
+
+    it('Returned lists only the returned passports (returned=1, no stage)', async () => {
+      await mountPage()
+
+      await stageSelect().setValue('returned')
+      await flushPromises()
+      expect(router.currentRoute.value.query.stage).toBe('returned')
+      expect(lastFilters()).toEqual(expect.objectContaining({ returned: 1 }))
+      expect(lastFilters()).not.toHaveProperty('stage')
     })
 
     it('sends the step and the date range (Today / This week / This month end today in Dhaka)', async () => {
@@ -392,10 +406,12 @@ describe('All Passports (read-only overview)', () => {
       try {
         await mountPage()
 
-        await stageSelect().setValue('medical')
+        await stageSelect().setValue('medical_fit')
         await flushPromises()
-        expect(router.currentRoute.value.query.stage).toBe('medical')
-        expect(lastFilters()).toEqual(expect.objectContaining({ stage: 'medical' }))
+        expect(router.currentRoute.value.query.stage).toBe('medical_fit')
+        expect(lastFilters()).toEqual(
+          expect.objectContaining({ stage: 'medical', stage_status: 'fit' }),
+        )
 
         await dateSelect().setValue('today')
         await flushPromises()
@@ -415,7 +431,7 @@ describe('All Passports (read-only overview)', () => {
 
         await dateSelect().setValue('month')
         await flushPromises()
-        expect(router.currentRoute.value.query).toEqual({ stage: 'medical', date: 'month' })
+        expect(router.currentRoute.value.query).toEqual({ stage: 'medical_fit', date: 'month' })
         expect(lastFilters()).toEqual(
           expect.objectContaining({ status_date_from: '2026-10-01', status_date_to: '2026-10-18' }),
         )

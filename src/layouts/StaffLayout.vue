@@ -109,13 +109,12 @@ const navItems = computed(() => {
   const items: NavItem[] = [{ name: homeRouteFor(role).name, label: 'Dashboard' }]
   // The pages set on Settings → Permissions follow the user's own permissions.
   const can = (key: PermissionKey) => canOpenPage(role, key)
-  // Payment report, right after Dashboard: the accounts head and the super admin by default.
-  if (can('report.payment')) {
-    items.push({ name: 'payment-report', label: 'Payment Report', section: '/payment-report' })
-  }
   // The Reports dropdown, right under Dashboard: the company-wise and reference-wise reports
   // (every role that sees reports) and the recruitment agent report (both heads and data entry).
   const reports: NavItem[] = []
+  // Payment Report first (the super admin, admin and accounts head by default).
+  if (can('report.payment'))
+    reports.push({ name: 'payment-report', label: 'Payment Report', section: '/payment-report' })
   if (can('report.companies'))
     reports.push({ name: 'companies', label: 'Company Report', section: '/reports/companies' })
   if (can('report.references'))
@@ -124,8 +123,14 @@ const navItems = computed(() => {
       label: 'Reference Report',
       section: '/reports/references',
     })
-  if (can('report.agents'))
-    reports.push({ name: 'agent-report', label: 'Recruitment Agent Report' })
+  if (can('report.agents')) reports.push({ name: 'agent-report', label: 'Agent Report' })
+  // What the company paid each recruitment agent (the accounts team by default).
+  if (can('accounts.agent_payments'))
+    reports.push({
+      name: 'accounts-agent-payments',
+      label: 'Agent Payments',
+      section: '/accounts/agents',
+    })
   if (reports.length > 0) items.push({ name: 'reports', label: 'Reports', children: reports })
   // All Passports is read-only, so accounts see it too (without the data-entry screens).
   if (can('report.all_passports'))
@@ -199,12 +204,6 @@ const navItems = computed(() => {
       })
     if (can('accounts.owner_loans'))
       items.push({ name: 'accounts-owner-loans', label: 'Owner loans' })
-    if (can('accounts.agent_payments'))
-      items.push({
-        name: 'accounts-agent-payments',
-        label: 'Recruitment Agent Payments',
-        section: '/accounts/agents',
-      })
   }
   if (APPROVALS_ROLES.includes(role) && can('accounts.approvals')) {
     items.push({
@@ -234,22 +233,21 @@ const navItems = computed(() => {
             },
     })
   }
-  // Users: for every role that manages another (admins, and the accounts head for accounts users).
-  // The operations head has it under the Manage dropdown.
-  const canManageUsers = USER_MANAGER_ROLES.includes(role)
-  if (canManageUsers && !PASSPORT_MANAGER_ROLES.includes(role))
-    items.push({ name: 'staff-users', label: 'Users' })
-  // Agent Changes (the accounts head). Companies, References and Medical Centers management
-  // (create / edit / deactivate / delete an unused one): the operations head only.
+  // Agent Change (the accounts head), right above Users.
   if (can('agents.changes'))
     items.push({
       name: 'agent-changes',
-      label: 'Recruitment Agent Changes',
+      label: 'Agent Change',
       badge:
         agentBadges.changes.value === null
           ? undefined
           : { count: agentBadges.changes.value, label: 'waiting for you' },
     })
+  // Users: for every role that manages another (admins, and the accounts head for accounts users).
+  // The operations head has it under the Manage dropdown.
+  const canManageUsers = USER_MANAGER_ROLES.includes(role)
+  if (canManageUsers && !PASSPORT_MANAGER_ROLES.includes(role))
+    items.push({ name: 'staff-users', label: 'Users' })
   // Manage: the lists everything else uses and the agents (each set on Settings → Permissions;
   // the operations head by default), and the operations head's users.
   const manage: NavItem[] = []
@@ -459,7 +457,7 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
 
     <div class="flex min-h-screen flex-col lg:pl-64">
       <header
-        class="sticky top-0 z-20 flex h-16 items-center gap-3 bg-white/85 px-4 shadow-[0_6px_24px_-12px_rgb(21_42_80/0.35)] backdrop-blur-lg sm:px-6"
+        class="sticky top-0 z-20 flex h-16 items-center gap-3 bg-white/85 px-4 shadow-[0_6px_24px_-12px_rgb(21_42_80/0.35)] backdrop-blur-lg sm:px-6 lg:px-8"
       >
         <button
           type="button"

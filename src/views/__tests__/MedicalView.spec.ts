@@ -18,6 +18,7 @@ vi.mock('@/api/passports', () => ({
   listPassports: vi.fn(),
   getPassport: vi.fn(),
   updateEntryMode: vi.fn(),
+  downloadMedicalCsv: vi.fn(async () => 'medical-pending-03-12-2026.csv'),
 }))
 // The standard validity comes from the settings (120 days here, to prove it is not hardcoded).
 vi.mock('@/api/countries', () => ({
@@ -963,10 +964,38 @@ describe('Medical page', () => {
     })
   })
 
-  it('has the agent cards and a Search filter button; it shows the search fields', async () => {
+  it('exports the tab as CSV (next to Search filter), with the same searches and agent', async () => {
+    const { downloadMedicalCsv } = await import('@/api/passports')
+    await mountMedical('/medical?agent=2&q=karim')
+
+    // Right after the Search filter button.
+    const button = wrapper.get('[data-filter-bar] button[data-export]')
+    await button.trigger('click')
+    await flushPromises()
+    expect(downloadMedicalCsv).toHaveBeenCalledWith(
+      expect.objectContaining({ medical_status: 'pending', q: 'karim', recruitment_agent_id: 2 }),
+    )
+  })
+
+  it("has no Clear searches button; the agent dropdown's × goes back to All agents", async () => {
+    await mountMedical('/medical?agent=2&q=karim')
+
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Clear searches')).toBe(false)
+    const clear = wrapper.get('[data-agent-search]').get('button')
+    expect(clear.text()).toContain('Clear Recruitment agent')
+    await clear.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.agent).toBeUndefined()
+  })
+
+  it('has the agent toolbar and a Search filter button; it shows the search fields', async () => {
     await mountMedical('/medical')
 
-    expect(wrapper.find('[data-agent-filter] [data-agent="all"]').exists()).toBe(true)
+    // The agent toolbar: one dropdown (All agents by default).
+    expect(wrapper.find('[data-agent-filter] [data-agent-search]').exists()).toBe(true)
+    // Two boxes on one row: the Search filter button is outside the agent toolbar.
+    expect(wrapper.find('[data-agent-filter] [data-filters-toggle]').exists()).toBe(false)
+    expect(wrapper.find('[data-filter-bar] [data-filters-toggle]').exists()).toBe(true)
     const bar = wrapper.get('[data-filter-bar]')
     const toggle = bar.get('[data-filters-toggle]')
     expect(toggle.attributes('aria-expanded')).toBe('false')

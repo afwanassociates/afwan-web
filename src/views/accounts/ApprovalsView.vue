@@ -2,6 +2,8 @@
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
+import ListPager from '@/components/accounts/ListPager.vue'
+import { perPage } from '@/composables/usePerPage'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import { fetchApprovals } from '@/api/accounts'
 import { useApprovalActions, type ApprovalTarget } from '@/composables/useApprovalActions'
@@ -14,6 +16,7 @@ import { can } from '@/lib/permissions'
 import { TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
+import { usePageHeading } from '@/composables/usePageHeading'
 import type { ApprovalItem, ApprovalType } from '@/types/accounts'
 
 /**
@@ -109,6 +112,26 @@ const target = (item: ApprovalItem): ApprovalTarget => ({
 
 const total = computed(() => (items.value ?? []).reduce((sum, item) => sum + item.amount, 0))
 
+/* ---------- A page at a time (every entry is loaded; rows per page as on every list) ---------- */
+
+const meta = computed(() => {
+  const count = items.value?.length ?? 0
+  const last_page = Math.max(1, Math.ceil(count / perPage.value))
+  const asked = Number(route.query.page)
+  const current_page = Number.isInteger(asked) && asked > 1 ? Math.min(asked, last_page) : 1
+  return { current_page, last_page, per_page: perPage.value, total: count }
+})
+
+const pageItems = computed(() => {
+  const start = (meta.value.current_page - 1) * meta.value.per_page
+  return (items.value ?? []).slice(start, start + meta.value.per_page)
+})
+
+/** Keeps the tab and type; a tab or type change (queryWith) goes back to page 1. */
+const pageLink = (page: number) => ({
+  query: { ...queryWith({}), ...(page > 1 ? { page: String(page) } : {}) },
+})
+
 /** Opens an owner loan bill's copy; a failure shows in the page's toast. */
 async function viewCopy(item: ApprovalItem) {
   const error = await openBillCopy(item.id)
@@ -137,6 +160,12 @@ const tabs = computed(() =>
 
 const pageTitle = computed(() => (isApprover.value ? 'Approvals' : 'My entries'))
 watch(pageTitle, (title) => (document.title = staffTitle(title)), { immediate: true })
+usePageHeading(() => ({
+  title: pageTitle.value,
+  subtitle: isApprover.value
+    ? "Entries count in the cash book and ledgers only after approval. You can't approve an entry you prepared or edited."
+    : 'The entries you prepared. Fix the ones returned to you and save them again; the accounts & finance head approves them.',
+}))
 
 const inputClass =
   'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
@@ -146,21 +175,10 @@ const actionClass =
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div>
-      <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">{{ pageTitle }}</h1>
-      <p class="mt-1 text-sm text-muted">
-        <template v-if="isApprover">
-          Entries count in the cash book and ledgers only after approval. You can't approve an entry
-          you prepared or edited.
-        </template>
-        <template v-else>
-          The entries you prepared. Fix the ones returned to you and save them again; the accounts &
-          finance head approves them.
-        </template>
-      </p>
-    </div>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ pageTitle }}</h1>
 
-    <div class="mt-6 flex flex-wrap items-end justify-between gap-4">
+    <div class="flex flex-wrap items-end justify-between gap-4">
       <div role="tablist" aria-label="Approval status" class="flex gap-2">
         <RouterLink
           v-for="tab in tabs"
@@ -229,7 +247,7 @@ const actionClass =
             </thead>
             <tbody class="divide-y divide-stroke">
               <tr
-                v-for="item in items"
+                v-for="item in pageItems"
                 :key="`${item.type}-${item.id}`"
                 class="align-top"
                 :data-item="`${item.type}-${item.id}`"
@@ -330,6 +348,7 @@ const actionClass =
             </tbody>
           </table>
         </div>
+        <ListPager :meta="meta" :page-link="pageLink" noun="entries" data-approvals-pager />
       </div>
     </section>
 

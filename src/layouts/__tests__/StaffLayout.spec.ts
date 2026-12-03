@@ -137,7 +137,8 @@ describe('StaffLayout menu', () => {
         'Payment Report',
         'Company Report',
         'Reference Report',
-        'Recruitment Agent Report',
+        'Agent Report',
+        'Agent Payments',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -149,9 +150,11 @@ describe('StaffLayout menu', () => {
       'admin',
       [
         'Dashboard',
+        'Payment Report',
         'Company Report',
         'Reference Report',
-        'Recruitment Agent Report',
+        'Agent Report',
+        'Agent Payments',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -163,7 +166,7 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
-        'Recruitment Agent Report',
+        'Agent Report',
         'All Passports',
         'Returned Passports',
         'Add Passport',
@@ -181,7 +184,7 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
-        'Recruitment Agent Report',
+        'Agent Report',
         'All Passports',
         'Returned Passports',
         'Add Passport',
@@ -205,13 +208,13 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
-        'Recruitment Agent Report',
+        'Agent Report',
+        'Agent Payments',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
         'Cash Management',
         'Owner loans',
-        'Recruitment Agent Payments',
         'My entries',
       ],
     ],
@@ -222,17 +225,17 @@ describe('StaffLayout menu', () => {
         'Payment Report',
         'Company Report',
         'Reference Report',
-        'Recruitment Agent Report',
+        'Agent Report',
+        'Agent Payments',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
         'Party Rates',
         'Cash Management',
         'Owner loans',
-        'Recruitment Agent Payments',
         'Approvals',
+        'Agent Change',
         'Users',
-        'Recruitment Agent Changes',
       ],
     ],
   ] as const)('shows %s one "Dashboard" and its own screens', async (role, labels) => {
@@ -382,6 +385,20 @@ describe('StaffLayout menu', () => {
     ])
   })
 
+  it('puts Payment Report first in the Reports dropdown (super admin, admin, accounts head)', async () => {
+    for (const role of ['super_admin', 'admin', 'accounts_head'] as const) {
+      await mountAs(role)
+      await wrapper.get('[data-nav-group="reports"]').trigger('click')
+      expect(wrapper.get('#nav-group-reports').findAll('[data-label]')[0]!.text()).toBe(
+        'Payment Report',
+      )
+      wrapper.unmount()
+    }
+    await mountAs('operation_head')
+    await wrapper.get('[data-nav-group="reports"]').trigger('click')
+    expect(wrapper.get('#nav-group-reports').text()).not.toContain('Payment Report')
+  })
+
   it('puts the three reports in one Reports dropdown under Dashboard', async () => {
     await mountAs('operation_head')
 
@@ -394,7 +411,7 @@ describe('StaffLayout menu', () => {
         .get('#nav-group-reports')
         .findAll('[data-label]')
         .map((l) => l.text()),
-    ).toEqual(['Company Report', 'Reference Report', 'Recruitment Agent Report'])
+    ).toEqual(['Company Report', 'Reference Report', 'Agent Report'])
     // Not loose in the menu any more.
     expect(wrapper.findAll('nav > ul > li > a [data-label]').map((l) => l.text())).not.toContain(
       'Company Report',

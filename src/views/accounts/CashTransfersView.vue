@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
@@ -21,7 +22,6 @@ import type { ApprovalStatus, CashTransfer, TransferDirection } from '@/types/ac
  * Accounts › Cash › Deposit / Withdrawal: cash in hand deposited to a bank or mobile banking
  * wallet (cash in), and cash withdrawn from one (cash out). Filters live in the URL; the totals cover every matching transfer.
  */
-const PER_PAGE = 20
 
 const route = useRoute()
 const router = useRouter()
@@ -106,6 +106,9 @@ const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 let requestId = 0
 
+/** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
+const perPage = usePerPage(() => load())
+
 async function load() {
   const id = ++requestId
   const f = filters.value
@@ -119,7 +122,7 @@ async function load() {
       to: f.to || undefined,
       direction: f.direction || undefined,
       page: f.page,
-      per_page: PER_PAGE,
+      per_page: perPage.value,
     })
     if (id === requestId) list.value = result
   } catch (error) {

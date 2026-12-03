@@ -842,6 +842,7 @@ export interface PaymentReportParams {
   company_id?: number
   status?: PaymentReportStatus
   page?: number
+  per_page?: number
 }
 
 /** GET /api/payment-report, by reference. `summary` covers every filter except status. */

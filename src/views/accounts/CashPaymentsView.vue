@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
@@ -34,7 +35,6 @@ import type {
  * from a bank. Filters live in the URL; the totals cover every matching payment.
  * ?new=1&party=<id> opens the form for that party (the ledger's "Pay cash" button).
  */
-const PER_PAGE = 20
 
 const route = useRoute()
 const router = useRouter()
@@ -136,6 +136,9 @@ const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 let requestId = 0
 
+/** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
+const perPage = usePerPage(() => load())
+
 async function load() {
   const id = ++requestId
   const f = filters.value
@@ -151,7 +154,7 @@ async function load() {
       payment_type: f.payment_type || undefined,
       payment_method: f.payment_method || undefined,
       page: f.page,
-      per_page: PER_PAGE,
+      per_page: perPage.value,
     })
     if (id === requestId) list.value = result
   } catch (error) {

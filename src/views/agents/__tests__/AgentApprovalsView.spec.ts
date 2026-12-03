@@ -290,33 +290,56 @@ describe('Agent Approvals: Approved agent, agent-wise', () => {
     return router
   }
 
+  async function openAgentOptions() {
+    const input = wrapper.get('[data-approved-agents] [data-agent-search] input')
+    await input.trigger('focus')
+    await input.trigger('click')
+    await flushPromises()
+    return wrapper.findAll('[data-approved-agents] [role="option"]').map((o) => o.text())
+  }
+
+  async function pickAgent(name: string) {
+    await openAgentOptions()
+    const option = wrapper
+      .findAll('[data-approved-agents] [role="option"]')
+      .find((o) => o.text().includes(name))!
+    await option.trigger('mousedown')
+    await option.trigger('click')
+    await flushPromises()
+  }
+
   it('names the tab "Approved agent" and shows each agent with its count', async () => {
     await openApproved()
 
     expect(wrapper.get('[data-tab="approved"]').text()).toBe('Approved agent')
-    const chips = wrapper.findAll('[data-approved-agents] button').map((b) => b.text())
-    expect(chips[0]).toMatch(/All agents\s*\(7\)/)
-    expect(chips[1]).toContain('Own Company')
-    expect(chips[2]).toContain('Karim Overseas')
-    expect(chips[2]).toContain('(3)')
+    const bar = wrapper.get('[data-approved-agents]')
+    expect(bar.get('[data-agent-showing]').text()).toContain('All agents')
+    expect(bar.get('[data-agent-count]').text()).toContain('7')
+    const options = await openAgentOptions()
+    expect(options.join(' ')).toContain('Karim Overseas')
+    expect(options.join(' ')).toContain('Own Company')
   })
 
   it('lists one agent at a time, kept in the address, and exports that agent', async () => {
     const router = await openApproved()
 
-    await wrapper.get('[data-agent="2"]').trigger('click')
-    await flushPromises()
+    await pickAgent('Karim Overseas')
     expect(router.currentRoute.value.query).toEqual({ tab: 'approved', agent: '2' })
     expect(listAgentApprovals).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: 'approved', agent_id: 2 }),
     )
-    expect(wrapper.get('[data-agent="2"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-agent-showing]').text()).toContain('Karim Overseas')
 
     await wrapper.get('[data-export]').trigger('click')
     await flushPromises()
     expect(downloadAgentApprovalsCsv).toHaveBeenLastCalledWith('approved', undefined, 2)
 
-    await wrapper.get('[data-agent="all"]').trigger('click')
+    // The dropdown's × goes back to all agents.
+    await wrapper
+      .get('[data-approved-agents]')
+      .findAll('button')
+      .find((b) => b.text().startsWith('Clear'))!
+      .trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ tab: 'approved' })
   })

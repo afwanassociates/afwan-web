@@ -37,12 +37,13 @@ const tone = (value: string): StatusTone => (value in TEXT ? (value as StatusTon
 <template>
   <span class="inline-flex flex-col" :data-tone="tone(display.tone)">
     <span
-      class="inline-flex items-center gap-1.5 font-semibold"
+      class="inline-flex items-start gap-1.5 font-semibold"
       :class="TEXT[tone(display.tone)]"
       data-status-text
     >
+      <!-- Top-aligned, so it stays by the first line when the text wraps. -->
       <span
-        class="h-2 w-2 shrink-0 rounded-full"
+        class="mt-[0.4em] h-2 w-2 shrink-0 rounded-full"
         :class="DOT[tone(display.tone)]"
         aria-hidden="true"
       />

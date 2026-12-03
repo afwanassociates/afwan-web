@@ -168,4 +168,28 @@ describe('PartyRatesView', () => {
     await flushPromises()
     expect(saveCompanyRate).toHaveBeenCalledWith(2, null, false)
   })
+
+  it('pages the standard rates (15 per page by default), and a search starts on page 1', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => company(i + 1, `Company ${i + 1}`, 1000))
+    vi.mocked(fetchPassportRates).mockResolvedValue({ companies: many, references: [] })
+    await mountView('/?tab=standard')
+
+    const rows = () => body().querySelectorAll('[data-standard-rates] tbody tr[data-company]')
+    expect(rows()).toHaveLength(15)
+    expect(body().textContent).toContain('Showing 1–15 of 20 companies')
+    expect(body().textContent).toContain('Page 1 of 2')
+
+    await router.push('/?tab=standard&page=2')
+    await flushPromises()
+    expect(rows()).toHaveLength(5)
+    expect(body().textContent).toContain('Showing 16–20 of 20 companies')
+
+    const filter = body().querySelector<HTMLInputElement>('#standard-filter')!
+    filter.value = 'Company 1'
+    filter.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(router.currentRoute.value.query.page).toBeUndefined()
+    // Company 1 and Company 10–19.
+    expect(rows()).toHaveLength(11)
+  })
 })

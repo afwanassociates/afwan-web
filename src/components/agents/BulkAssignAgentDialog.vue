@@ -349,7 +349,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
             v-model="search"
             type="search"
             autocomplete="off"
-            placeholder="Search passports without an agent: name, passport number or reference"
+            placeholder="Search passports without an agent: SL, name, passport number or reference"
             class="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pr-3 pl-9 text-slate-900 focus:border-primary-600"
             data-bulk-search
             @input="debounced.run()"

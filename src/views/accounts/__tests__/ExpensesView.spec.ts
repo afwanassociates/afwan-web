@@ -93,7 +93,7 @@ describe('ExpensesView', () => {
   it('lists expenses paid directly and owner loan bills, with the totals', async () => {
     await mountView()
 
-    expect(listExpenses).toHaveBeenCalledWith(expect.objectContaining({ page: 1, per_page: 20 }))
+    expect(listExpenses).toHaveBeenCalledWith(expect.objectContaining({ page: 1, per_page: 15 }))
     expect(wrapper.find('[data-total]').text()).toBe('৳ 70,000.00')
     expect(wrapper.find('[data-total-direct]').text()).toBe('৳ 40,000.00')
     expect(wrapper.find('[data-total-owner-loan]').text()).toBe('৳ 30,000.00')

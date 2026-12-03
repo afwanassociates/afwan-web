@@ -1946,7 +1946,7 @@ describe('Step pages (one per step)', () => {
     expect(wrapper.text()).not.toMatch(/process\b/i)
   })
 
-  it('has the Medical page structure: step bar, title, subtitle, then the card with tabs, filters and list', async () => {
+  it('has the Medical page structure: step bar, then the card with tabs, filters and list', async () => {
     await mountStep('/visa')
 
     const root = wrapper.get('.mx-auto.max-w-7xl')
@@ -1959,13 +1959,14 @@ describe('Step pages (one per step)', () => {
             ? 'card'
             : el.tagName,
     )
-    expect(order.slice(0, 3)).toEqual(['step bar', 'header', 'card'])
+    expect(order.slice(0, 3)).toEqual(['step bar', 'H1', 'card'])
     // The title and description show in the header bar (StaffLayout); the page keeps a
-    // screen-reader heading and Export CSV on the right (outside the card).
-    const header = wrapper.get('[data-page-header]')
-    expect(header.classes()).toContain('mt-6')
-    expect(header.find('button[data-export]').exists()).toBe(true)
-    expect(wrapper.get('section.glass-card').find('[data-export]').exists()).toBe(false)
+    // screen-reader heading. In the card: the agent box, then Search filter and Export CSV.
+    const listCard = wrapper.get('section.glass-card')
+    const barButtons = listCard.get('[data-filter-bar]').findAll('button')
+    expect(
+      barButtons.map((b) => (b.attributes('data-export') !== undefined ? 'export' : b.text())),
+    ).toEqual(['Search filter', 'export'])
     const title = wrapper.get('h1')
     expect(title.text()).toBe('Visa')
     expect(title.classes()).toContain('sr-only')
@@ -2017,21 +2018,44 @@ describe('Step pages (one per step)', () => {
       ],
     }
 
-    it('has the agent cards and lists one agent at a time', async () => {
+    it("has no Clear searches button; the agent dropdown's × goes back to All agents", async () => {
+      await mountStep('/bmet?agent=2')
+
+      expect(wrapper.findAll('button').some((b) => b.text() === 'Clear searches')).toBe(false)
+      await wrapper.get('[data-agent-search]').get('button').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.agent).toBeUndefined()
+      expect(lastListCall()[1].recruitment_agent_id).toBeUndefined()
+    })
+
+    it('has the agent toolbar and lists one agent at a time', async () => {
       vi.mocked(listStepPassports).mockResolvedValue({
         ...page([bmetRow(60)], 'bmet'),
         agent_counts: AGENT_COUNTS,
       })
       await mountStep('/bmet')
 
-      const cards = wrapper.findAll('[data-agent-filter] [data-agent]')
-      expect(cards.map((c) => c.attributes('data-agent'))).toEqual(['all', '1', '2', 'none'])
+      // One toolbar: the agent dropdown, and No agent while some passports have none.
+      const bar = wrapper.get('[data-agent-filter]')
+      // Two boxes on one row: the Search filter button is outside the agent toolbar.
+      expect(bar.find('[data-filters-toggle]').exists()).toBe(false)
+      expect(wrapper.find('[data-filter-bar] [data-filters-toggle]').exists()).toBe(true)
+      expect(bar.findAll('button[data-agent]').map((c) => c.attributes('data-agent'))).toEqual([
+        'none',
+      ])
       expect(lastListCall()[1].recruitment_agent_id).toBeUndefined()
 
-      await wrapper.get('[data-agent="2"]').trigger('click')
+      const input = bar.get('[data-agent-search] input')
+      await input.trigger('focus')
+      await input.trigger('click')
       await flushPromises()
-      expect(router.currentRoute.value.query.agent).toBe('2')
-      expect(lastListCall()[1].recruitment_agent_id).toBe(2)
+      const option = bar.findAll('[role="option"]').find((o) => o.text().includes('RL'))!
+      const agentId = AGENT_COUNTS.agents.find((a) => option.text().includes(a.name))!.id
+      await option.trigger('mousedown')
+      await option.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query.agent).toBe(String(agentId))
+      expect(lastListCall()[1].recruitment_agent_id).toBe(agentId)
     })
 
     it('"Rows per page" asks the API for that many rows', async () => {

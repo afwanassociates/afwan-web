@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, useId } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, nextTick, ref, shallowRef, useId, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import ListPager from '@/components/accounts/ListPager.vue'
 import AgentFormDialog from '@/components/agents/AgentFormDialog.vue'
+import { perPage } from '@/composables/usePerPage'
 import { listAgents, updateAgent } from '@/api/agents'
 import { useToast } from '@/composables/useToast'
 import { errorMessage, errorStatus } from '@/lib/errors'
@@ -40,6 +42,31 @@ const shown = computed(() => {
   return agents.value.filter((a) =>
     [a.name, a.code, a.rl_number, a.phone ?? ''].some((v) => v.toLowerCase().includes(q)),
   )
+})
+
+/* ---------- A page at a time (every agent is loaded; rows per page as on every list) ---------- */
+
+const route = useRoute()
+const router = useRouter()
+
+const meta = computed(() => {
+  const total = shown.value.length
+  const last_page = Math.max(1, Math.ceil(total / perPage.value))
+  const asked = Number(route.query.page)
+  const current_page = Number.isInteger(asked) && asked > 1 ? Math.min(asked, last_page) : 1
+  return { current_page, last_page, per_page: perPage.value, total }
+})
+
+const pageAgents = computed(() => {
+  const start = (meta.value.current_page - 1) * meta.value.per_page
+  return shown.value.slice(start, start + meta.value.per_page)
+})
+
+const pageLink = (page: number) => ({ query: page > 1 ? { page: String(page) } : {} })
+
+/** A new search starts from page 1. */
+watch(search, () => {
+  if (route.query.page) router.replace({ query: {} })
 })
 
 const ownExists = computed(() => (agents.value ?? []).some((a) => a.is_own))
@@ -149,7 +176,7 @@ const actionClass =
               </tr>
             </thead>
             <tbody class="divide-y divide-stroke">
-              <tr v-for="a in shown" :key="a.id" class="align-top" :data-agent="a.id">
+              <tr v-for="a in pageAgents" :key="a.id" class="align-top" :data-agent="a.id">
                 <td class="py-3 pr-4 font-mono">{{ a.code }}</td>
                 <th scope="row" class="py-3 pr-4 text-left font-semibold text-ink">
                   {{ a.name }}
@@ -209,6 +236,7 @@ const actionClass =
             </tbody>
           </table>
         </div>
+        <ListPager :meta="meta" :page-link="pageLink" noun="agents" data-agents-pager />
       </div>
     </section>
 

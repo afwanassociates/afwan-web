@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListPager from '@/components/accounts/ListPager.vue'
+import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
@@ -26,7 +28,6 @@ import type { ApprovalStatus, CashReceipt, Party, PartyType, PaymentMethod } fro
  * hand or into a bank. Filters live in the URL; the totals cover every matching receipt.
  * ?new=1&party=<id> opens the form for that party (the ledger's "Receive cash" button).
  */
-const PER_PAGE = 20
 
 const route = useRoute()
 const router = useRouter()
@@ -134,6 +135,9 @@ const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 let requestId = 0
 
+/** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
+const perPage = usePerPage(() => load())
+
 async function load() {
   const id = ++requestId
   const f = filters.value
@@ -148,7 +152,7 @@ async function load() {
       party_type: f.party_type || undefined,
       payment_method: f.payment_method || undefined,
       page: f.page,
-      per_page: PER_PAGE,
+      per_page: perPage.value,
     })
     if (id === requestId) list.value = result
   } catch (error) {
@@ -584,33 +588,7 @@ const actionClass =
             </table>
           </div>
 
-          <nav
-            aria-label="Pagination"
-            class="mt-4 flex flex-col items-center justify-between gap-3 border-t border-stroke pt-4 sm:flex-row"
-          >
-            <p class="text-sm text-muted">
-              Showing {{ list.meta.from ?? 0 }}–{{ list.meta.to ?? 0 }} of {{ list.meta.total }}
-            </p>
-            <div v-if="list.meta.last_page > 1" class="flex items-center gap-2">
-              <RouterLink
-                v-if="list.meta.current_page > 1"
-                :to="pageLink(list.meta.current_page - 1)"
-                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50"
-              >
-                Previous
-              </RouterLink>
-              <span class="px-2 text-sm text-muted">
-                Page {{ list.meta.current_page }} of {{ list.meta.last_page }}
-              </span>
-              <RouterLink
-                v-if="list.meta.current_page < list.meta.last_page"
-                :to="pageLink(list.meta.current_page + 1)"
-                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50"
-              >
-                Next
-              </RouterLink>
-            </div>
-          </nav>
+          <ListPager :meta="list.meta" :page-link="pageLink" />
         </div>
       </div>
     </section>

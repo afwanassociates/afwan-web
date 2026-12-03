@@ -55,6 +55,13 @@ export async function listPassportOverview(
  * Downloads the All Passports overview as CSV (same searches, every page, newest first).
  * Returns the file name.
  */
+/** Downloads a Medical page tab (same searches and agent) as CSV. Returns the file name. */
+export function downloadMedicalCsv(
+  filters: Omit<PassportFilters, 'page' | 'per_page' | 'with_agent_counts'>,
+): Promise<string> {
+  return downloadCsv(BASE, { ...filters, mode: 'medical' }, 'medical')
+}
+
 export function downloadPassportOverviewCsv(
   filters: Omit<PassportFilters, 'page' | 'per_page'>,
 ): Promise<string> {

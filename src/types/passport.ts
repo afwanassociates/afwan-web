@@ -303,6 +303,8 @@ export interface PassportFilters {
   status_date_to?: string
   /** Status at that step: pending, unfit, waiting, in_process or rejected. */
   stage_status?: string
+  /** The overview only: 1 lists only the passports returned to their owners. */
+  returned?: 1
   direction?: 'asc' | 'desc'
   page?: number
   per_page?: number
@@ -372,6 +374,8 @@ export interface PassportOverview {
   latest_status: LatestStatus
   /** Set while the passport is returned to its owner. */
   returned?: PassportReturnInfo | null
+  /** The recruitment agent: the approved one, else the one waiting for approval (pending). */
+  agent?: { id: number; name: string; code: string; pending: boolean } | null
 }
 
 /** One row of GET /passports/{id}/history: what happened, from entry to flight. */

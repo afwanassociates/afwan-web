@@ -357,18 +357,24 @@ describe('Passport List ("Passport entered" only)', () => {
         expect.objectContaining({ stage: 'passport', agent_status: 'approved' }),
       )
       const bar = wrapper.get('[data-agent-filter]')
-      expect(bar.findAll('[data-agent]').map((c) => c.text())).toContainEqual(
-        expect.stringContaining('Uttara Link(3)'),
-      )
-      // No "No agent" card on this tab.
+      // One toolbar with an agent dropdown; agents with passports here come first.
+      expect(bar.get('[data-agent-showing]').text()).toContain('All agents')
+      // No "No agent" button on this tab.
       expect(bar.find('[data-agent="none"]').exists()).toBe(false)
       // Bulk assigning is for the Waiting for Agent tab.
       expect(wrapper.find('[data-bulk-agent]').exists()).toBe(false)
 
-      await bar.get('[data-agent="5"]').trigger('click')
+      const input = bar.get('[data-agent-search] input')
+      await input.trigger('focus')
+      await input.trigger('click')
       await flushPromises()
-      expect(router.currentRoute.value.query).toEqual({ tab: 'approved', agent: '5' })
-      expect(lastFilters()).toEqual(expect.objectContaining({ recruitment_agent_id: 5 }))
+      const options = bar.findAll('[role="option"]')
+      expect(options[1]!.text()).toContain('Uttara Link')
+      await options[1]!.trigger('mousedown')
+      await options[1]!.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.query).toEqual({ tab: 'approved', agent: '6' })
+      expect(lastFilters()).toEqual(expect.objectContaining({ recruitment_agent_id: 6 }))
     })
 
     it('keeps the tab and agent when the searches are cleared', async () => {

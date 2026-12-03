@@ -11,6 +11,7 @@ import { ROLES, ROLE_LIST } from '@/lib/roles'
 import { fetchAssignableRoles, listUsers, updateUser } from '@/lib/users'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { useAuthStore } from '@/stores/auth'
+import { usePageHeading } from '@/composables/usePageHeading'
 import type { Paginated, Role, RoleOption, User } from '@/types/auth'
 
 /** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
@@ -21,6 +22,9 @@ type Status = '' | 'active' | 'inactive'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+
+const HEADING = { title: 'Users', subtitle: 'Manage staff accounts and their access.' }
+usePageHeading(() => HEADING)
 
 const roleFilterId = useId()
 const statusFilterId = useId()
@@ -207,55 +211,54 @@ const selectClass =
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Users</h1>
-        <p class="mt-1 text-sm text-slate-600">Manage staff accounts and their access.</p>
-      </div>
-      <button
-        v-if="assignableRoles.length > 0"
-        type="button"
-        class="btn btn-accent"
-        @click="openAdd"
-      >
-        Add user
-      </button>
-    </div>
+  <div class="mx-auto max-w-7xl">
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
     <div role="status" aria-live="polite">
       <p
         v-if="flash"
-        class="mt-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 text-sm text-green-800"
+        class="mb-4 rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 text-sm text-green-800"
       >
         {{ flash }}
       </p>
     </div>
 
-    <section class="glass-card mt-6 p-4 sm:p-6" aria-labelledby="users-heading">
+    <section class="glass-card p-4 sm:p-6" aria-labelledby="users-heading">
       <h2 id="users-heading" class="sr-only">User list</h2>
 
-      <!-- Filters -->
-      <div class="grid gap-4 sm:grid-cols-2 lg:max-w-xl">
-        <div>
-          <label :for="roleFilterId" class="block text-sm font-medium text-slate-700">Role</label>
-          <select :id="roleFilterId" v-model="roleFilter" :class="selectClass">
-            <option value="">All roles</option>
-            <option v-for="role in ROLE_LIST" :key="role" :value="role">
-              {{ ROLES[role].label }}
-            </option>
-          </select>
+      <!-- Filters on the left, Add user on the right -->
+      <div class="flex flex-wrap items-end gap-4">
+        <div class="grid w-full gap-4 sm:flex-1 sm:grid-cols-2 lg:max-w-xl">
+          <div>
+            <label :for="roleFilterId" class="block text-sm font-medium text-slate-700">Role</label>
+            <select :id="roleFilterId" v-model="roleFilter" :class="selectClass">
+              <option value="">All roles</option>
+              <option v-for="role in ROLE_LIST" :key="role" :value="role">
+                {{ ROLES[role].label }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label :for="statusFilterId" class="block text-sm font-medium text-slate-700">
+              Status
+            </label>
+            <select :id="statusFilterId" v-model="statusFilter" :class="selectClass">
+              <option value="">All</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
         </div>
-        <div>
-          <label :for="statusFilterId" class="block text-sm font-medium text-slate-700">
-            Status
-          </label>
-          <select :id="statusFilterId" v-model="statusFilter" :class="selectClass">
-            <option value="">All</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
-        </div>
+        <button
+          v-if="assignableRoles.length > 0"
+          type="button"
+          class="btn btn-accent text-sm sm:ml-auto"
+          data-add-user
+          @click="openAdd"
+        >
+          Add user
+        </button>
       </div>
 
       <div class="mt-6" :aria-busy="isLoading">

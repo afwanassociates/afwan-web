@@ -75,7 +75,7 @@ export const DEFAULTS: Record<(typeof PERMISSION_KEYS)[number], readonly Role[]>
   'report.agents': EVERY_ROLE,
   'report.all_passports': EVERY_ROLE,
   'report.returned_passports': EVERY_ROLE,
-  'report.payment': ['super_admin', 'accounts_head'],
+  'report.payment': ['super_admin', 'admin', 'accounts_head'],
   'agents.approvals': ['operation_head'],
   'agents.changes': ['accounts_head'],
   'agents.list': ['operation_head'],
@@ -105,7 +105,8 @@ export const DEFAULTS: Record<(typeof PERMISSION_KEYS)[number], readonly Role[]>
   'accounts.party_rates': ['accounts_head'],
   'accounts.cash': ACCOUNTS_TEAM,
   'accounts.owner_loans': ACCOUNTS_TEAM,
-  'accounts.agent_payments': ACCOUNTS_TEAM,
+  // Read-only ledgers: the admin and the super admin too.
+  'accounts.agent_payments': [...ACCOUNTS_TEAM, 'admin', 'super_admin'],
   'accounts.approvals': [...ACCOUNTS_TEAM, 'admin', 'super_admin'],
   'accounts.prepare': ACCOUNTS_TEAM,
   'accounts.set_prices': ['accounts_head'],

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ListPager from '@/components/accounts/ListPager.vue'
+import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
@@ -8,6 +10,7 @@ import { fetchPaymentReport, savePassportPrice } from '@/api/accounts'
 import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
+import { usePageHeading } from '@/composables/usePageHeading'
 import { ACCOUNTS_ROLES, formatMoney } from '@/lib/accounts'
 import { countryName } from '@/lib/companyReport'
 import { toDisplayDate } from '@/lib/dates'
@@ -76,6 +79,12 @@ const idFrom = (value: unknown) => {
   return Number.isInteger(id) && id > 0 ? id : undefined
 }
 
+/**
+ * Rows per page (the dropdown by the pagination): back to page 1 when it changes. The params
+ * watcher below reloads (per_page is one of the params).
+ */
+const perPage = usePerPage(() => undefined)
+
 const params = computed<PaymentReportParams>(() => {
   const page = Number(text(route.query.page)) || 1
   const status = text(route.query.status)
@@ -87,12 +96,18 @@ const params = computed<PaymentReportParams>(() => {
       ? (status as PaymentReportStatus)
       : undefined,
     page: page > 1 ? page : undefined,
+    per_page: perPage.value,
   }
 })
 
-const hasFilters = computed(() =>
-  Boolean(params.value.q || params.value.reference_id || params.value.company_id),
+/** How many searches are in use (search, reference, company); status is the tabs below. */
+const searchCount = computed(
+  () => [params.value.q, params.value.reference_id, params.value.company_id].filter(Boolean).length,
 )
+const hasFilters = computed(() => searchCount.value > 0)
+
+/** The search fields are shown on demand (Search filter); open while any is in use. */
+const filtersOpen = ref(hasFilters.value)
 
 function queryWith(changes: Record<string, string | number | undefined>): LocationQuery {
   const query: LocationQuery = { ...route.query }
@@ -237,12 +252,6 @@ function accentClass(due: number | null): string {
 
 const summary = computed(() => report.value?.summary ?? null)
 const meta = computed(() => report.value?.meta ?? null)
-const showingFrom = computed(() =>
-  meta.value && meta.value.total > 0 ? (meta.value.current_page - 1) * meta.value.per_page + 1 : 0,
-)
-const showingTo = computed(() =>
-  meta.value ? Math.min(meta.value.current_page * meta.value.per_page, meta.value.total) : 0,
-)
 
 function tabCount(value: '' | PaymentReportStatus): number | null {
   if (!summary.value) return null
@@ -272,6 +281,13 @@ function dueText(due: number | null): string {
   if (due < -0.004) return `${formatMoney(-due)} credit`
   return formatMoney(due)
 }
+
+const HEADING = {
+  title: 'Payment Report',
+  subtitle:
+    'Each reference, what it owes and paid for each company, and every passport with its price, receipts and due.',
+}
+usePageHeading(() => HEADING)
 
 /* ---------- A special price on one passport (accounts head) ---------- */
 /* Party rates are set on the Party Rates page, standard rates on Standard Rates. */
@@ -311,31 +327,36 @@ async function savePrice(price: number | null) {
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Payment Report</h1>
-        <p class="mt-1 text-sm text-muted">
-          Each reference, what it owes and paid for each company, and every passport with its price,
-          receipts and due.
-        </p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <RouterLink
-          v-if="canSetPrices"
-          :to="{ name: 'accounts-party-rates' }"
-          class="btn btn-white text-sm"
-          data-party-rates-link
-        >
-          Party rates
-        </RouterLink>
-      </div>
-    </div>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
     <!-- Summary -->
-    <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4" data-summary>
-      <div class="rounded-lg border border-stroke bg-white px-4 py-3">
-        <dt class="text-xs font-medium text-muted">Passports</dt>
-        <dd class="mt-1 text-xl font-bold text-ink tabular-nums" data-summary-total>
+    <dl class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-summary>
+      <div
+        class="relative rounded-xl border border-l-4 bg-white py-3 pr-4 pl-[4.5rem] shadow-sm border-sky-200 border-l-sky-600"
+      >
+        <dt class="text-xs font-semibold text-slate-600">
+          <span
+            class="absolute top-3.5 left-4 flex h-10 w-10 items-center justify-center rounded-full ring-1 bg-sky-50 text-sky-700 ring-sky-200"
+            aria-hidden="true"
+          >
+            <svg
+              class="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h6"
+              />
+            </svg>
+          </span>
+          Passports
+        </dt>
+        <dd class="mt-0.5 text-xl font-bold text-ink tabular-nums" data-summary-total>
           {{ summary?.total ?? '–' }}
         </dd>
         <dd v-if="summary" class="mt-0.5 text-xs text-muted">
@@ -347,25 +368,92 @@ async function savePrice(price: number | null) {
           + {{ summary.returned }} returned (not counted)
         </dd>
       </div>
-      <div class="rounded-lg border border-stroke bg-white px-4 py-3">
-        <dt class="text-xs font-medium text-muted">Total price</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums" data-summary-price>
+      <div
+        class="relative rounded-xl border border-l-4 bg-white py-3 pr-4 pl-[4.5rem] shadow-sm border-indigo-200 border-l-indigo-600"
+      >
+        <dt class="text-xs font-semibold text-slate-600">
+          <span
+            class="absolute top-3.5 left-4 flex h-10 w-10 items-center justify-center rounded-full ring-1 bg-indigo-50 text-indigo-700 ring-indigo-200"
+            aria-hidden="true"
+          >
+            <svg
+              class="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01"
+              />
+            </svg>
+          </span>
+          Total price
+        </dt>
+        <dd class="mt-0.5 text-xl font-bold break-words text-ink tabular-nums" data-summary-price>
           {{ summary ? formatMoney(summary.price_total) : '–' }}
         </dd>
       </div>
-      <div class="rounded-lg border border-stroke bg-white px-4 py-3">
-        <dt class="text-xs font-medium text-muted">Received (approved)</dt>
-        <dd class="mt-1 text-lg font-bold text-green-700 tabular-nums" data-summary-paid-amount>
+      <div
+        class="relative rounded-xl border border-l-4 bg-white py-3 pr-4 pl-[4.5rem] shadow-sm border-green-200 border-l-green-600"
+      >
+        <dt class="text-xs font-semibold text-slate-600">
+          <span
+            class="absolute top-3.5 left-4 flex h-10 w-10 items-center justify-center rounded-full ring-1 bg-green-50 text-green-700 ring-green-200"
+            aria-hidden="true"
+          >
+            <svg
+              class="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M22 11.1V12a10 10 0 1 1-5.9-9.1M22 4 12 14l-3-3" />
+            </svg>
+          </span>
+          Received (approved)
+        </dt>
+        <dd
+          class="mt-0.5 text-xl font-bold break-words text-green-700 tabular-nums"
+          data-summary-paid-amount
+        >
           {{ summary ? formatMoney(summary.paid_amount) : '–' }}
         </dd>
         <dd v-if="summary && summary.pending_amount > 0" class="mt-0.5 text-xs text-amber-700">
           + {{ formatMoney(summary.pending_amount) }} waiting approval
         </dd>
       </div>
-      <div class="rounded-lg border border-red-200 bg-red-50/50 px-4 py-3">
-        <dt class="text-xs font-medium text-muted">Total due</dt>
+      <div
+        class="relative rounded-xl border border-l-4 bg-white py-3 pr-4 pl-[4.5rem] shadow-sm border-red-200 border-l-red-600"
+      >
+        <dt class="text-xs font-semibold text-slate-600">
+          <span
+            class="absolute top-3.5 left-4 flex h-10 w-10 items-center justify-center rounded-full ring-1 bg-red-50 text-red-700 ring-red-200"
+            aria-hidden="true"
+          >
+            <svg
+              class="h-5 w-5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"
+              />
+            </svg>
+          </span>
+          Total due
+        </dt>
         <dd
-          class="mt-1 text-lg tabular-nums"
+          class="mt-0.5 text-xl break-words tabular-nums"
           :class="dueClass(summary?.due ?? null)"
           data-summary-due
         >
@@ -397,20 +485,84 @@ async function savePrice(price: number | null) {
 
     <section class="glass-card mt-6 p-4 sm:p-6" aria-label="Passport payments">
       <!-- Filters -->
-      <div role="search" class="flex flex-wrap items-end gap-4">
-        <div class="w-full sm:w-64">
-          <label :for="searchId" class="block text-sm font-medium text-slate-700">Search</label>
-          <input
-            :id="searchId"
-            v-model="search"
-            type="search"
-            :class="inputClass"
-            placeholder="Name, passport no. or entry no."
-            data-search
-            @input="debounced.run()"
-          />
+      <!-- Status tabs on the left, Search filter (shows the search fields) on the right -->
+      <div class="flex flex-wrap items-center justify-between gap-3" data-toolbar>
+        <!-- Status tabs -->
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Payment status" data-status-tabs>
+          <button
+            v-for="tab in STATUS_TABS"
+            :key="tab.value"
+            type="button"
+            class="rounded-full border px-3 py-1.5 text-sm font-semibold"
+            :class="
+              (params.status ?? '') === tab.value
+                ? 'border-primary-900 bg-primary-900 text-white'
+                : 'border-slate-300 bg-white text-primary-900 hover:bg-primary-50'
+            "
+            :aria-pressed="(params.status ?? '') === tab.value ? 'true' : 'false'"
+            :data-status-tab="tab.value || 'all'"
+            @click="setStatus(tab.value)"
+          >
+            {{ tab.label }}
+            <span class="ml-1 tabular-nums opacity-80">{{ tabCount(tab.value) ?? '' }}</span>
+          </button>
         </div>
-        <div class="w-full sm:w-64">
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            v-if="hasFilters || params.status"
+            type="button"
+            class="text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
+            data-clear-filters
+            @click="clearFilters"
+          >
+            Clear filters
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary text-sm"
+            :aria-expanded="filtersOpen"
+            aria-controls="payment-report-filters"
+            data-filters-toggle
+            @click="filtersOpen = !filtersOpen"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 5h18M6 12h12M10 19h4" />
+            </svg>
+            Search filter
+            <span
+              v-if="searchCount"
+              class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-primary-900"
+              data-filters-count
+              >{{ searchCount }}</span
+            >
+          </button>
+        </div>
+      </div>
+
+      <div v-show="filtersOpen" id="payment-report-filters" role="search" class="mt-4" data-filters>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label :for="searchId" class="block text-sm font-medium text-slate-700">Search</label>
+            <input
+              :id="searchId"
+              v-model="search"
+              type="search"
+              autocomplete="off"
+              :class="inputClass"
+              placeholder="SL, name or passport number"
+              data-search
+              @input="debounced.run()"
+            />
+          </div>
           <SearchSelect
             :model-value="selectedReference"
             :fetch="fetchReferences"
@@ -422,8 +574,6 @@ async function savePrice(price: number | null) {
             data-reference-filter
             @update:model-value="onReferenceSelected"
           />
-        </div>
-        <div class="w-full sm:w-64">
           <SearchSelect
             :model-value="selectedCompany"
             :fetch="searchReportCompanies"
@@ -436,41 +586,6 @@ async function savePrice(price: number | null) {
             @update:model-value="onCompanySelected"
           />
         </div>
-        <button
-          v-if="hasFilters || params.status"
-          type="button"
-          class="pb-3 text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-          data-clear-filters
-          @click="clearFilters"
-        >
-          Clear filters
-        </button>
-      </div>
-
-      <!-- Status tabs -->
-      <div
-        class="mt-5 flex flex-wrap gap-2"
-        role="group"
-        aria-label="Payment status"
-        data-status-tabs
-      >
-        <button
-          v-for="tab in STATUS_TABS"
-          :key="tab.value"
-          type="button"
-          class="rounded-full border px-3 py-1.5 text-sm font-semibold"
-          :class="
-            (params.status ?? '') === tab.value
-              ? 'border-primary-900 bg-primary-900 text-white'
-              : 'border-slate-300 bg-white text-primary-900 hover:bg-primary-50'
-          "
-          :aria-pressed="(params.status ?? '') === tab.value ? 'true' : 'false'"
-          :data-status-tab="tab.value || 'all'"
-          @click="setStatus(tab.value)"
-        >
-          {{ tab.label }}
-          <span class="ml-1 tabular-nums opacity-80">{{ tabCount(tab.value) ?? '' }}</span>
-        </button>
       </div>
 
       <div class="mt-5 border-t border-stroke pt-2" :aria-busy="isLoading">
@@ -977,35 +1092,12 @@ async function savePrice(price: number | null) {
             </li>
           </ul>
 
-          <nav
+          <ListPager
             v-if="meta"
-            aria-label="Pagination"
-            class="mt-4 flex flex-col items-center justify-between gap-3 border-t border-stroke pt-4 sm:flex-row"
-          >
-            <p class="text-sm text-muted">
-              Showing {{ showingFrom }}–{{ showingTo }} of {{ meta.total }}
-              {{ meta.total === 1 ? 'reference' : 'references' }}
-            </p>
-            <div v-if="meta.last_page > 1" class="flex items-center gap-2">
-              <RouterLink
-                v-if="meta.current_page > 1"
-                :to="pageLink(meta.current_page - 1)"
-                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50"
-              >
-                Previous
-              </RouterLink>
-              <span class="text-sm text-muted">
-                Page {{ meta.current_page }} of {{ meta.last_page }}
-              </span>
-              <RouterLink
-                v-if="meta.current_page < meta.last_page"
-                :to="pageLink(meta.current_page + 1)"
-                class="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50"
-              >
-                Next
-              </RouterLink>
-            </div>
-          </nav>
+            :meta="meta"
+            :page-link="pageLink"
+            :noun="meta.total === 1 ? 'reference' : 'references'"
+          />
         </div>
       </div>
     </section>

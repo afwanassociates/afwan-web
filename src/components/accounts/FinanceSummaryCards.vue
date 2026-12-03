@@ -112,6 +112,19 @@ const CARDS: Card[] = [
   },
 ]
 
+/**
+ * Total expenses split for the dashboard: paid directly (expense payments) and owner loan bills
+ * (the rest of the total). Worked in paisa so the two always add up to the total.
+ */
+function expenseParts(s: FinanceSummary): [string, number][] {
+  const direct = s.paid_breakdown.expenses
+  const bills = Math.round((s.total_expenses ?? 0) * 100 - direct * 100) / 100
+  return [
+    ['Paid directly', direct],
+    ['Owner loan bills', bills],
+  ]
+}
+
 /** Today's opening cash on Cash Management, drawn like the other cards. */
 const OPENING: Card = {
   key: 'opening',
@@ -155,7 +168,19 @@ const COMPACT_ROWS: Card[] = [...CARDS.slice(0, 3), OPENING, ...CARDS.slice(3)]
         <template v-else-if="failed">—</template>
         <template v-else>…</template>
       </dd>
-      <dd v-if="summary && card.note?.(summary)" class="mt-1 text-xs opacity-80" data-note>
+      <!-- Total expenses: what it is made of, one line each with its amount. -->
+      <dd
+        v-if="card.key === 'expenses' && summary?.paid_breakdown"
+        class="mt-1 text-xs tabular-nums opacity-80"
+        data-note
+      >
+        <ul>
+          <li v-for="[name, value] in expenseParts(summary)" :key="name">
+            {{ name }} <span class="font-semibold">৳ {{ formatMoney(value) }}</span>
+          </li>
+        </ul>
+      </dd>
+      <dd v-else-if="summary && card.note?.(summary)" class="mt-1 text-xs opacity-80" data-note>
         {{ card.note(summary) }}
       </dd>
     </div>

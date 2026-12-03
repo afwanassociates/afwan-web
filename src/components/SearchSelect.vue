@@ -39,6 +39,8 @@ const props = withDefaults(
     subtitleOf?: (item: T) => string | null | undefined
     /** Text of an option at the top that clears the value, e.g. "None". Omit to hide it. */
     noneLabel?: string
+    /** Keep the label for screen readers only (a toolbar with its own visible heading). */
+    labelHidden?: boolean
   }>(),
   {
     placeholder: undefined,
@@ -52,6 +54,7 @@ const props = withDefaults(
     keyOf: (item: T) => (item as unknown as { id: string | number }).id,
     subtitleOf: undefined,
     noneLabel: undefined,
+    labelHidden: false,
   },
 )
 const emit = defineEmits<{ add: [query: string] }>()
@@ -257,10 +260,13 @@ defineExpose({ focus: () => input.value?.focus() })
 
 <template>
   <div ref="root" class="relative" @focusout="onFocusOut">
-    <label :for="inputId" class="block text-sm font-medium text-slate-700">
+    <label
+      :for="inputId"
+      :class="labelHidden ? 'sr-only' : 'block text-sm font-medium text-slate-700'"
+    >
       {{ label }}<span v-if="required" class="text-red-700" aria-hidden="true"> *</span>
     </label>
-    <div class="relative mt-1">
+    <div class="relative" :class="{ 'mt-1': !labelHidden }">
       <input
         :id="inputId"
         ref="input"

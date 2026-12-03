@@ -64,7 +64,7 @@ const OLD_KEYS = [
 ]
 
 interface Filters {
-  /** Name or passport number */
+  /** SL (digits only, exact), name or passport number */
   q: string
   /** Selected reference ID (Filter by reference) */
   reference_id: number | null
@@ -543,6 +543,7 @@ const inputClass =
         v-if="filters.tab === 'approved'"
         v-model="agentFilter"
         :counts="approvedCounts"
+        compact
         class="mb-5"
       />
 
@@ -562,7 +563,7 @@ const inputClass =
               v-model="search"
               type="search"
               autocomplete="off"
-              placeholder="Name or passport number"
+              placeholder="SL, name or passport number"
               :class="inputClass"
               data-search
               @input="debouncedSearch.run()"

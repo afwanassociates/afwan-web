@@ -5,6 +5,7 @@ import BaseDialog from '@/components/staff/BaseDialog.vue'
 import { decideAgentChange, listAgentChanges } from '@/api/agents'
 import { useAgentBadges } from '@/composables/useAgentBadges'
 import { useToast } from '@/composables/useToast'
+import { usePageHeading } from '@/composables/usePageHeading'
 import { BUCKET_LABELS } from '@/lib/agents'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
@@ -76,17 +77,21 @@ const tabClass = (active: boolean) =>
     : 'bg-white text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50'
 const actionClass =
   'rounded-md px-2 py-1.5 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 disabled:opacity-50'
+
+const HEADING = {
+  title: 'Recruitment Agent Changes',
+  subtitle:
+    'Passports moved to another recruitment agent. Decide whether each still counts (is paid) for the old agent.',
+}
+usePageHeading(() => HEADING)
 </script>
 
 <template>
   <div class="mx-auto max-w-7xl">
-    <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">Recruitment Agent Changes</h1>
-    <p class="mt-1 text-sm text-muted">
-      Passports moved to another recruitment agent. Decide whether each still counts (is paid) for
-      the old agent.
-    </p>
+    <!-- The title and description are in the header bar (usePageHeading). -->
+    <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <section class="glass-card mt-6 p-4 sm:p-6" aria-label="Agent changes">
+    <section class="glass-card p-4 sm:p-6" aria-label="Agent changes">
       <div class="flex flex-wrap gap-2" role="tablist">
         <button
           type="button"

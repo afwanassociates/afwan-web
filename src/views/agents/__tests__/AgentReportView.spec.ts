@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AgentReportView from '../AgentReportView.vue'
-import { fetchAgentReport } from '@/api/agents'
-import type { AgentReport } from '@/types/agents'
+import { fetchAgentReport, fetchAgentReportPassports } from '@/api/agents'
+import type { AgentReport, AgentReportPassport } from '@/types/agents'
 
 vi.mock('@/api/agents', () => ({
   fetchAgentReport: vi.fn(),
@@ -79,5 +79,104 @@ describe('Agent report', () => {
     expect(wrapper.text()).not.toContain('Counted')
     expect(wrapper.text()).not.toContain('Waiting approval')
     expect(wrapper.get('[data-report-agent="1"]').text()).toContain('4')
+  })
+
+  it('opens the passports right under the agent, pages them, and hides on Hide or a click elsewhere', async () => {
+    const { setPerPage } = await import('@/composables/usePerPage')
+    setPerPage(15)
+    vi.mocked(fetchAgentReport).mockResolvedValue(REPORT)
+    const fits: AgentReportPassport[] = Array.from({ length: 20 }, (_, i) => ({
+      id: i + 1,
+      entry_no: i + 1,
+      passport_name: `Person ${i + 1}`,
+      passport_number: `A${i + 1}`,
+      reference: null,
+      company: null,
+      bucket: 'fit',
+      assignment: {
+        id: i + 1,
+        status: 'approved',
+        assigned_date: '2026-11-01',
+        ended_date: null,
+        is_current: true,
+        count_decision: null,
+        counted: false,
+      },
+    }))
+    vi.mocked(fetchAgentReportPassports).mockResolvedValue({
+      data: fits,
+      agent: REPORT.agents[0],
+    } as never)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/staff/agents/report', component: AgentReportView },
+        { path: '/p/:id', name: 'passport-detail', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/staff/agents/report')
+    wrapper = mount(
+      { template: '<div><RouterView /><p data-outside>outside</p></div>' },
+      { global: { plugins: [router] }, attachTo: document.body },
+    )
+    await flushPromises()
+
+    await router.replace('/staff/agents/report?agent=1&bucket=fit')
+    await flushPromises()
+    const agentRow = wrapper.get('[data-report-agent="1"]').element
+    const panelRow = wrapper.get('[data-passports-row]').element
+    expect(agentRow.nextElementSibling).toBe(panelRow)
+    expect(wrapper.findAll('[data-agent-passports] tbody tr')).toHaveLength(15)
+    expect(wrapper.get('[data-agent-passports]').text()).toContain('Showing 1–15 of 20')
+
+    await router.replace('/staff/agents/report?agent=1&bucket=fit&page=2')
+    await flushPromises()
+    expect(wrapper.findAll('[data-agent-passports] tbody tr')).toHaveLength(5)
+
+    await wrapper.get('[data-hide-passports]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-agent-passports]').exists()).toBe(false)
+
+    await router.replace('/staff/agents/report?agent=1&bucket=fit')
+    await flushPromises()
+    expect(wrapper.find('[data-agent-passports]').exists()).toBe(true)
+    ;(wrapper.get('[data-outside]').element as HTMLElement).click()
+    await flushPromises()
+    expect(wrapper.find('[data-agent-passports]').exists()).toBe(false)
+  })
+
+  it('pages the agents and keeps the page while passports open', async () => {
+    const { setPerPage } = await import('@/composables/usePerPage')
+    setPerPage(15)
+    const agents = Array.from({ length: 20 }, (_, i) => ({
+      ...REPORT.agents[0]!,
+      id: i + 1,
+      code: `AG-${i + 1}`,
+      name: `Agent ${i + 1}`,
+    }))
+    vi.mocked(fetchAgentReport).mockResolvedValue({ ...REPORT, agents })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/staff/agents/report', component: AgentReportView },
+        { path: '/p/:id', name: 'passport-detail', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/staff/agents/report')
+    wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-report-agent]')).toHaveLength(15)
+    expect(wrapper.get('[data-agents-pager]').text()).toContain('Showing 1–15 of 20 agents')
+
+    await router.replace('/staff/agents/report?agents_page=2')
+    await flushPromises()
+    expect(wrapper.findAll('[data-report-agent]')).toHaveLength(5)
+    expect(wrapper.find('[data-report-none]').exists()).toBe(true)
+
+    await wrapper.get('[data-report-agent="18"] button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ agents_page: '2', agent: '18' })
+    expect(wrapper.findAll('[data-report-agent]')).toHaveLength(5)
   })
 })

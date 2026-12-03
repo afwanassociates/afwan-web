@@ -74,7 +74,9 @@ describe('AreaDashboardView', () => {
         expect.stringMatching(
           /Total Paid Amount\s*৳ 2,60,000.00\s*Expenses ৳ 1,10,000.00 · Refunds ৳ 0.00 · Owner loans ৳ 1,50,000.00/,
         ),
-        expect.stringMatching(/Total Expenses\s*৳ 1,65,000.00\s*Paid directly \+ owner loan bills/),
+        expect.stringMatching(
+          /Total Expenses\s*৳ 1,65,000.00\s*Paid directly ৳ 1,10,000.00\s*Owner loan bills ৳ 55,000.00/,
+        ),
         expect.stringMatching(/Closing Cash on Hand\s*৳ 10,00,000.00/),
         expect.stringMatching(/Closing Bank Balance\s*৳ 4,50,000.00/),
         expect.stringMatching(/Closing Mobile Banking Balance\s*৳ 1,90,000.00/),

@@ -192,4 +192,27 @@ describe('ApprovalsView', () => {
     expect(wrapper.find('h1').text()).toBe('Approvals')
     expect(fetchApprovals).toHaveBeenCalledWith('pending', undefined)
   })
+
+  it('pages the entries on both tabs, keeping the tab', async () => {
+    const { setPerPage } = await import('@/composables/usePerPage')
+    setPerPage(15)
+    vi.mocked(fetchApprovals).mockResolvedValue(
+      Array.from({ length: 20 }, (_, i) => item({ id: i + 1 })),
+    )
+    await mountView()
+
+    expect(wrapper.findAll('tbody tr[data-item]')).toHaveLength(15)
+    expect(wrapper.get('[data-approvals-pager]').text()).toContain('Showing 1–15 of 20 entries')
+
+    await router.replace('/accounts/approvals?page=2')
+    await flushPromises()
+    expect(wrapper.findAll('tbody tr[data-item]')).toHaveLength(5)
+
+    await router.replace('/accounts/approvals?status=rejected')
+    await flushPromises()
+    expect(wrapper.findAll('tbody tr[data-item]')).toHaveLength(15)
+    const links = wrapper.get('[data-approvals-pager]').findAll('a')
+    const next = links[links.length - 1]!
+    expect(next.attributes('href')).toBe('/accounts/approvals?status=rejected&page=2')
+  })
 })

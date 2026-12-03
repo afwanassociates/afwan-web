@@ -146,4 +146,45 @@ describe('Settings → Permissions', () => {
       true,
     )
   })
+
+  it('shows each page with its actions right under it, and labels shared actions', async () => {
+    const role = (allowed: boolean) => ({ allowed, default: allowed, available: true })
+    const roles = { admin: role(false), operation_head: role(true) }
+    vi.mocked(fetchPermissions).mockResolvedValue({
+      roles: ROLES,
+      changes: [],
+      pages: [
+        { key: 'flow.medical', label: 'Medical', group: 'Passport flow', kind: 'page', roles },
+        {
+          key: 'medical.result',
+          label: 'Medical date and Fit / Unfit result',
+          group: 'Passport flow',
+          kind: 'action',
+          parent: 'flow.medical',
+          roles,
+        },
+        { key: 'flow.step.visa', label: 'Visa', group: 'Passport flow', kind: 'page', roles },
+        {
+          key: 'steps.record',
+          label: 'Record step actions',
+          group: 'Passport flow',
+          kind: 'action',
+          parent: 'flow.steps',
+          roles,
+        },
+      ],
+    })
+    await mountPage()
+
+    const rows = wrapper
+      .findAll('tbody tr')
+      .map(
+        (tr) =>
+          tr.attributes('data-permission-kind') ??
+          (tr.attributes('data-permission-label') !== undefined ? 'label' : 'group'),
+      )
+    expect(rows).toEqual(['group', 'page', 'action', 'page', 'label', 'action'])
+    expect(wrapper.get('[data-permission-row="medical.result"]').text()).toContain('↳')
+    expect(wrapper.get('[data-permission-label]').text()).toBe('On every step page')
+  })
 })

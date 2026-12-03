@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
@@ -21,7 +22,6 @@ import type { Paginated } from '@/types/auth'
  * spending only as the owner shows bills. Filters live in the URL; Export CSV downloads every
  * matching expense.
  */
-const PER_PAGE = 20
 
 const route = useRoute()
 const router = useRouter()
@@ -118,6 +118,9 @@ const apiFilters = () => {
   }
 }
 
+/** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
+const perPage = usePerPage(() => load())
+
 async function load() {
   const id = ++requestId
   isLoading.value = true
@@ -126,7 +129,7 @@ async function load() {
     const result = await listExpenses({
       ...apiFilters(),
       page: filters.value.page,
-      per_page: PER_PAGE,
+      per_page: perPage.value,
     })
     if (id === requestId) list.value = result
   } catch (error) {
