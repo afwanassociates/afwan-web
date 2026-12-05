@@ -27,27 +27,29 @@ const passport = (id: number, state: Partial<PartyPassport>): PartyPassport => (
 
 let wrapper: VueWrapper
 
-async function mountPicker() {
+async function mountPicker(order?: number[], extra: PartyPassport[] = []) {
+  const rows = [
+    passport(21, {}),
+    // Party rate 40,000, 10,000 paid on a part payment.
+    passport(22, {
+      status: 'part_paid',
+      price: 40000,
+      price_source: 'reference',
+      paid: 10000,
+      due: 30000,
+    }),
+    // No standard or party rate yet.
+    passport(23, { can_tick: false, price: null, price_source: null, due: null }),
+    // Returned to its owner: hidden until asked, never ticked, not counted.
+    passport(24, { stage: 'Returned', is_returned: true, can_tick: false }),
+  ]
+  const passports = [...(order ? order.map((n) => rows.find((r) => r.id === n)!) : rows), ...extra]
   vi.mocked(fetchPartyPassports).mockResolvedValue({
     data: [
       {
         company: { id: 1, name: 'Top Glove', country_code: 'MY' },
         counts: { total: 3, paid: 0, pending: 0, part_paid: 1, unpaid: 2 },
-        passports: [
-          passport(21, {}),
-          // Party rate 40,000, 10,000 paid on a part payment.
-          passport(22, {
-            status: 'part_paid',
-            price: 40000,
-            price_source: 'reference',
-            paid: 10000,
-            due: 30000,
-          }),
-          // No standard or party rate yet.
-          passport(23, { can_tick: false, price: null, price_source: null, due: null }),
-          // Returned to its owner: shown, never ticked, not counted.
-          passport(24, { stage: 'Returned', is_returned: true, can_tick: false }),
-        ],
+        passports,
       },
     ],
     meta: { counts: { total: 3, paid: 0, pending: 0, part_paid: 1, unpaid: 2 } },
@@ -87,14 +89,69 @@ describe('ReceiptPassportPicker', () => {
     expect(wrapper.get('[data-no-price]').text()).toContain('1 passport has no price')
   })
 
-  it('shows a returned passport as not payable and does not let it be ticked', async () => {
+  it('hides returned passports until asked, then shows them last as not payable', async () => {
     await mountPicker()
 
-    expect(wrapper.get('[data-passport="24"] [data-status]').text()).toBe('Returned: not payable')
-    expect(box(24).attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-passport="24"]').exists()).toBe(false)
     expect(wrapper.get('[data-counts]').text()).toContain('1 returned')
     // Not mistaken for a passport waiting for a price.
     expect(wrapper.get('[data-no-price]').text()).toMatch(/^1 passport has/)
+
+    const toggle = wrapper.get('[data-toggle-returned]')
+    expect(toggle.text()).toBe('Show 1 returned passport (not payable)')
+    await toggle.trigger('click')
+    expect(wrapper.get('[data-passport="24"] [data-status]').text()).toBe('Returned: not payable')
+    expect(box(24).attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('[data-passport]').map((li) => li.attributes('data-passport'))).toEqual([
+      '21',
+      '22',
+      '23',
+      '24',
+    ])
+    await toggle.trigger('click')
+    expect(wrapper.find('[data-passport="24"]').exists()).toBe(false)
+  })
+
+  it('ticks part-paid passports on a new receipt and keeps them ticked', async () => {
+    const partPaid = passport(30, {
+      status: 'part_paid',
+      receipts: [{ id: 5, receipt_no: 'CR-2026-0050', is_full_payment: false, is_approved: true }],
+      paid: 25000,
+      due: 20000,
+      must_include: true,
+    })
+    const selection = await mountPicker(undefined, [partPaid])
+
+    // Ticked from the start, first in the list, with its due as the amount.
+    expect(selection()[1]).toEqual({ passportIds: [30], amount: '20000.00', fullPayment: false })
+    expect(wrapper.findAll('[data-passport]')[0]!.attributes('data-passport')).toBe('30')
+    expect(box(30).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-passport="30"] [data-status]').text()).toBe(
+      'Part paid · CR-2026-0050 · included',
+    )
+    expect(wrapper.get('[data-part-paid-note]').text()).toContain(
+      'stay on every receipt until they are paid off',
+    )
+
+    // Ticking and unticking the others never drops it.
+    await box(21).setValue(true)
+    expect(selection()[1]!.passportIds.sort()).toEqual([21, 30])
+    await wrapper.get('[data-tick-all]').setValue(true)
+    expect(selection()[1]!.passportIds.sort()).toEqual([21, 22, 30])
+    await wrapper.get('[data-tick-all]').setValue(false)
+    expect(selection()[1]!.passportIds).toEqual([30])
+  })
+
+  it('puts the passports that can be ticked at the top', async () => {
+    await mountPicker([24, 23, 22, 21])
+    await wrapper.get('[data-toggle-returned]').trigger('click')
+
+    expect(wrapper.findAll('[data-passport]').map((li) => li.attributes('data-passport'))).toEqual([
+      '21',
+      '22',
+      '23',
+      '24',
+    ])
   })
 
   it('suggests the ticked dues as the amount until one is typed', async () => {
@@ -106,8 +163,11 @@ describe('ReceiptPassportPicker', () => {
     expect(wrapper.get('[data-ticked-due]').text()).toContain('75,000.00')
 
     // A typed amount stays when more passports are ticked or unticked.
-    await wrapper.get('[data-company-amount] input[inputmode="decimal"]').setValue('50000')
+    await wrapper.get('[data-total-input]').setValue('50000')
+    expect(selection()[1]!.amount).toBe('50000.00')
+    // Unticking #22 leaves 50,000 for #21, which owes 45,000: warned, not lost.
     await box(22).setValue(false)
-    expect(selection()[1]!.amount).toBe('50000')
+    expect(selection()[1]!.amount).toBe('50000.00')
+    expect(wrapper.get('[data-over-due]').text()).toContain('More than the ticked passports owe')
   })
 })

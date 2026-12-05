@@ -24,6 +24,7 @@ import type {
   MobileBankingProvider,
   OwnerLoan,
   Party,
+  PartyPassportGroups,
   PartyType,
   PaymentMethod,
 } from '@/types/accounts'
@@ -76,6 +77,13 @@ const companyErrors = ref<Record<number, string>>({})
 const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
 const isSaving = ref(false)
+/** Passports of the party (this country) the money could be ticked against. */
+const tickableCount = ref(0)
+/**
+ * Saving with no passports ticked while some could be: asked once. Unticked money stays
+ * general (an advance or credit), so on the Payment Report those passports keep their full due.
+ */
+const generalWarning = ref(false)
 
 /** Only recruitment takes new money for now; land, solar and railway are inactive (shown greyed). */
 const BUSINESS_TYPES: { value: BusinessType; label: string; active: boolean }[] = [
@@ -223,6 +231,20 @@ const passportLines = computed(() =>
     : [],
 )
 const hasPassportLines = computed(() => passportLines.value.length > 0)
+// Anything that changes what the money is for asks again.
+watch([passportSelection, party, countryCode, businessType, partyType], () => {
+  generalWarning.value = false
+})
+// Until the new party's / country's passports load, nothing to tick.
+watch([party, countryCode], () => {
+  tickableCount.value = 0
+})
+function onPassportsLoaded(groups: PartyPassportGroups['data']) {
+  tickableCount.value = groups.reduce(
+    (n, g) => n + g.passports.filter((p) => p.can_tick && !p.on_this_receipt).length,
+    0,
+  )
+}
 const linesTotal = computed(
   () =>
     Math.round(
@@ -284,6 +306,12 @@ async function save() {
   if (method.value === 'mobile_banking') Object.assign(e, mobile.errors)
   errors.value = e
   if (Object.keys(e).length > 0 || Object.keys(lineErrors).length > 0) return
+  if (showsPassports.value && !hasPassportLines.value && tickableCount.value > 0) {
+    if (!generalWarning.value) {
+      generalWarning.value = true
+      return
+    }
+  }
 
   const isBank = method.value === 'bank'
   const isMobile = method.value === 'mobile_banking'
@@ -469,6 +497,7 @@ const segment = (active: boolean) =>
           :country-code="countryCode"
           :receipt-id="receipt?.id ?? null"
           :errors="companyErrors"
+          @loaded="onPassportsLoaded"
         />
       </template>
 
@@ -679,7 +708,7 @@ const segment = (active: boolean) =>
           :id="`${id}-amount-hint`"
           class="mt-1 text-right text-xs text-muted"
         >
-          The total of the companies above.
+          The amount typed for the ticked passports above.
         </p>
         <p v-else-if="parseAmount(amount).amount" class="mt-1 text-right text-xs text-muted">
           ৳ {{ formatMoney(parseAmount(amount).amount!) }}
@@ -701,6 +730,25 @@ const segment = (active: boolean) =>
         <p v-if="errors.note" class="mt-1 text-sm text-red-700">{{ errors.note }}</p>
       </div>
 
+      <div
+        v-if="generalWarning"
+        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        role="alert"
+        data-general-warning
+      >
+        <p class="font-semibold">No passports ticked.</p>
+        <p class="mt-1">
+          This party has {{ tickableCount }} passport{{ tickableCount === 1 ? '' : 's' }} here that
+          this money could pay for. Money saved without passports stays general (an advance or
+          credit): on the Payment Report those passports keep showing their full due.
+        </p>
+        <p class="mt-1">
+          Tick the passports this money pays for, or press
+          <span class="font-semibold">Save without passports</span> if it is not for particular
+          passports.
+        </p>
+      </div>
+
       <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
         <button
           type="button"
@@ -711,7 +759,15 @@ const segment = (active: boolean) =>
           Cancel
         </button>
         <button type="submit" class="btn btn-primary" :disabled="isSaving" data-action="save">
-          {{ isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Save receipt' }}
+          {{
+            isSaving
+              ? 'Saving…'
+              : generalWarning
+                ? 'Save without passports'
+                : isEdit
+                  ? 'Save changes'
+                  : 'Save receipt'
+          }}
         </button>
       </div>
     </form>

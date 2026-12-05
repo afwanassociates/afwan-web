@@ -1039,11 +1039,7 @@ async function savePrice(price: number | null) {
                                         <span
                                           v-if="r.line_passports > 1"
                                           class="text-muted"
-                                          :title="
-                                            r.split_by_price
-                                              ? 'Split by the passports\' prices'
-                                              : 'Split evenly'
-                                          "
+                                          title="Split equally over the passports, none getting more than its due"
                                         >
                                           (of {{ formatMoney(r.line_amount) }} for
                                           {{ r.line_passports }})</span

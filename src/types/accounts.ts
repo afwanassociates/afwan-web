@@ -340,6 +340,8 @@ export interface PartyPassport {
   receipts: { id: number; receipt_no: string; is_full_payment: boolean; is_approved: boolean }[]
   /** Paid by the receipt being edited (may be unticked). */
   on_this_receipt: boolean
+  /** Part paid: on a new receipt it comes ticked and cannot be unticked until paid off. */
+  must_include?: boolean
   /** Not paid off by another receipt, and priced: may be ticked. */
   can_tick: boolean
   /** The locked price (null: no standard or party rate yet; cannot be ticked). */
@@ -766,9 +768,7 @@ export interface PaymentReportReceipt {
   is_full_payment: boolean
   line_amount: number
   line_passports: number
-  /** Split by the line's passport prices (else evenly). */
-  split_by_price: boolean
-  /** This passport's share of line_amount. */
+  /** This passport's share of line_amount: equal, none over its due when saved. */
   share: number
 }
 

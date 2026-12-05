@@ -584,55 +584,63 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
     expect(wrapper.find('[data-passport-picker]').exists()).toBe(true)
   })
 
-  it('asks the amount per company and saves the total with the ticked passports', async () => {
+  it('asks one amount for every ticked passport and splits it equally, none over its due', async () => {
     await mountDialog()
     await choosePayer('Karim Traders')
     await wrapper.get('[data-method="cash"]').trigger('click')
 
+    // Al Noor #12, #13 (20,000 due each) and Gulf Star #21 (40,000 due): one amount for all.
     await tick(12)
     await tick(13)
     await tick(21)
-    expect(wrapper.get('[data-company="1"] [data-company-amount]').text()).toContain(
-      'Amount for 2 passports',
+    expect(wrapper.findAll('[data-receipt-amount]')).toHaveLength(1)
+    expect(wrapper.get('[data-receipt-amount]').text()).toContain(
+      'Amount for 3 passports (2 companies)',
     )
-    // Each company starts at the ticked passports' due.
-    const amountOf = (company: number) =>
-      wrapper.get(`[data-company="${company}"] [data-company-amount-input]`)
-        .element as HTMLInputElement
-    expect(amountOf(1).value).toBe('40000.00')
-    expect(amountOf(2).value).toBe('40000.00')
+    const total = () => wrapper.get('[data-total-input]').element as HTMLInputElement
+    expect(total().value).toBe('80000.00')
 
     // Part payment (the default) is typed; an empty one is refused.
-    expect(
-      (wrapper.get('[data-company="2"] [data-part]').element as HTMLInputElement).checked,
-    ).toBe(true)
-    expect(amountOf(2).readOnly).toBe(false)
-    await wrapper.get('[data-company="2"] [data-company-amount-input]').setValue('')
+    expect((wrapper.get('[data-part]').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('[data-total-input]').setValue('')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(createCashReceipt).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-company="2"] [data-company-error]').text()).toBe('Enter the amount.')
-    await wrapper.get('[data-company="2"] [data-company-amount-input]').setValue('20000')
+    expect(wrapper.get('[data-amount-error]').text()).toBe('Enter the amount.')
 
-    // Full payment replaces a typed amount with the due and locks it. Al Noor is paid off,
-    // Gulf Star is half now, half later.
-    await wrapper.get('[data-company="1"] [data-company-amount-input]').setValue('1000')
-    await wrapper.get('[data-company="1"] [data-full]').setValue(true)
-    expect(amountOf(1).readOnly).toBe(true)
-    expect(amountOf(1).value).toBe('40000.00')
+    // 70,000 equally is 23,333.33 each: #12 and #13 owe only 20,000, so #21 gets the rest.
+    await wrapper.get('[data-total-input]').setValue('70000')
+    expect(wrapper.get('[data-passport="12"] [data-share]').text()).toBe('Gets ৳ 20,000.00')
+    expect(wrapper.get('[data-passport="21"] [data-share]').text()).toBe('Gets ৳ 30,000.00')
+    expect(wrapper.get('[data-company-split]').text()).toContain('40,000.00')
     expect(
       (wrapper.get('[data-field="amount"] input[data-lines-total]').element as HTMLInputElement)
         .value,
-    ).toBe('60,000.00')
+    ).toBe('70,000.00')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-
-    expect(createCashReceipt).toHaveBeenCalledWith(
+    expect(createCashReceipt).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        amount: 60000,
+        amount: 70000,
+        companies: [
+          { company_id: 1, amount: 40000, is_full_payment: false, passport_ids: [12, 13] },
+          { company_id: 2, amount: 30000, is_full_payment: false, passport_ids: [21] },
+        ],
+      }),
+    )
+
+    // Full payment: the whole due, locked, for every company.
+    await wrapper.get('[data-full]').setValue(true)
+    expect(total().readOnly).toBe(true)
+    expect(total().value).toBe('80000.00')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(createCashReceipt).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        amount: 80000,
         companies: [
           { company_id: 1, amount: 40000, is_full_payment: true, passport_ids: [12, 13] },
-          { company_id: 2, amount: 20000, is_full_payment: false, passport_ids: [21] },
+          { company_id: 2, amount: 40000, is_full_payment: true, passport_ids: [21] },
         ],
       }),
     )
@@ -664,7 +672,7 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
       'Part paid · CR-2026-0005',
     )
     await tick(12)
-    expect(wrapper.find('[data-company="1"] [data-company-amount]').exists()).toBe(true)
+    expect(wrapper.find('[data-receipt-amount]').exists()).toBe(true)
   })
 
   it('ticks every passport not paid off of a company at once', async () => {
@@ -672,18 +680,41 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
     await choosePayer('Karim Traders')
 
     await wrapper.get('[data-company="1"] [data-tick-all]').setValue(true)
-    expect(wrapper.get('[data-company="1"] [data-company-amount]').text()).toContain(
-      'Amount for 2 passports',
-    )
+    expect(wrapper.get('[data-receipt-amount]').text()).toContain('Amount for 2 passports')
     await wrapper.get('[data-company="1"] [data-tick-all]').setValue(false)
-    expect(wrapper.find('[data-company="1"] [data-company-amount]').exists()).toBe(false)
+    expect(wrapper.find('[data-receipt-amount]').exists()).toBe(false)
   })
 
-  it('sends no passports without ticks, and shows API errors under the company', async () => {
+  it('saves without a warning when the party has no passports to tick here', async () => {
+    vi.mocked(fetchPartyPassports).mockResolvedValue({
+      data: [],
+      meta: { counts: { total: 0, paid: 0, pending: 0, part_paid: 0, unpaid: 0 } },
+    })
     await mountDialog()
     await choosePayer('Karim Traders')
     await wrapper.get('[data-method="cash"]').trigger('click')
     await wrapper.get('[data-field="amount"] input').setValue('500')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-general-warning]').exists()).toBe(false)
+    expect(createCashReceipt).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amount: 500, companies: [] }),
+    )
+  })
+
+  it('sends no passports without ticks, and shows API errors under the amount', async () => {
+    await mountDialog()
+    await choosePayer('Karim Traders')
+    await wrapper.get('[data-method="cash"]').trigger('click')
+    await wrapper.get('[data-field="amount"] input').setValue('500')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    // Passports could be ticked: it warns first, and saves as general money only when asked again.
+    expect(createCashReceipt).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-general-warning]').text()).toContain('No passports ticked.')
+    expect(wrapper.get('[data-general-warning]').text()).toContain('keep showing their full due')
+    expect(wrapper.get('[data-action="save"]').text()).toBe('Save without passports')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(createCashReceipt).toHaveBeenLastCalledWith(
@@ -697,10 +728,10 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
       }),
     )
     await tick(21)
-    await wrapper.get('[data-company="2"] [data-company-amount] input').setValue('100')
+    await wrapper.get('[data-total-input]').setValue('100')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.get('[data-company="2"] [data-company-error]').text()).toBe(
+    expect(wrapper.get('[data-amount-error]').text()).toBe(
       'Passport #21 is already paid on CR-2026-0009.',
     )
   })
@@ -739,14 +770,16 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
     expect(box.disabled).toBe(false)
     expect(wrapper.get('[data-passport="12"] [data-status]').text()).toBe('On this receipt')
 
+    // It starts with its saved total (3,000); one company's mixed choice reads as part payment.
+    expect((wrapper.get('[data-total-input]').element as HTMLInputElement).value).toBe('3000.00')
     await wrapper.get('[data-passport="21"] input').setValue(false)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(updateCashReceipt).toHaveBeenCalledWith(
       3,
       expect.objectContaining({
-        amount: 20000,
-        companies: [{ company_id: 1, amount: 20000, is_full_payment: true, passport_ids: [12] }],
+        amount: 3000,
+        companies: [{ company_id: 1, amount: 3000, is_full_payment: false, passport_ids: [12] }],
       }),
     )
   })
