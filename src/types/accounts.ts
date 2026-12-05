@@ -333,6 +333,8 @@ export interface PartyPassport {
   /** The current step's label, or "Returned". */
   stage: string | null
   is_deleted: boolean
+  /** Returned to its owner: costs nothing, listed for information, cannot be ticked. */
+  is_returned?: boolean
   status: PassportPaymentStatus
   /** Every receipt that paid toward it, oldest first. */
   receipts: { id: number; receipt_no: string; is_full_payment: boolean; is_approved: boolean }[]

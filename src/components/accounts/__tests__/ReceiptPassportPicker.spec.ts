@@ -45,6 +45,8 @@ async function mountPicker() {
           }),
           // No standard or party rate yet.
           passport(23, { can_tick: false, price: null, price_source: null, due: null }),
+          // Returned to its owner: shown, never ticked, not counted.
+          passport(24, { stage: 'Returned', is_returned: true, can_tick: false }),
         ],
       },
     ],
@@ -83,6 +85,16 @@ describe('ReceiptPassportPicker', () => {
     expect(wrapper.get('[data-passport="23"] [data-status]').text()).toBe('No price')
     expect(box(23).attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-no-price]').text()).toContain('1 passport has no price')
+  })
+
+  it('shows a returned passport as not payable and does not let it be ticked', async () => {
+    await mountPicker()
+
+    expect(wrapper.get('[data-passport="24"] [data-status]').text()).toBe('Returned: not payable')
+    expect(box(24).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-counts]').text()).toContain('1 returned')
+    // Not mistaken for a passport waiting for a price.
+    expect(wrapper.get('[data-no-price]').text()).toMatch(/^1 passport has/)
   })
 
   it('suggests the ticked dues as the amount until one is typed', async () => {

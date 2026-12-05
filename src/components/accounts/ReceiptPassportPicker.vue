@@ -42,7 +42,18 @@ const expanded = ref(new Set<number>())
 const selectable = (p: PartyPassport) => p.can_tick
 /** Not tickable only for want of a price (not paid off, not deleted). */
 const needsPrice = (p: PartyPassport) =>
-  !p.can_tick && p.price === null && !p.is_deleted && p.status !== 'paid' && p.status !== 'pending'
+  !p.can_tick &&
+  p.price === null &&
+  !p.is_deleted &&
+  !p.is_returned &&
+  p.status !== 'paid' &&
+  p.status !== 'pending'
+/** Returned to its owner and not already on this receipt: shown, never ticked. */
+const notPayable = (p: PartyPassport) => !!p.is_returned && !p.on_this_receipt
+const returnedCount = (companyId: number) =>
+  (groups.value?.find((g) => g.company.id === companyId)?.passports ?? []).filter(
+    (p) => p.is_returned,
+  ).length
 
 /** The amount suggested per company (the ticked dues), while the accountant has not typed one. */
 const suggested = ref<Record<number, string>>({})
@@ -173,9 +184,11 @@ const tickedTotal = computed(() =>
 const statusBadge = (p: PartyPassport) =>
   p.on_this_receipt && p.status !== 'part_paid'
     ? { text: 'On this receipt', cls: 'bg-primary-50 text-primary-800 ring-primary-200' }
-    : needsPrice(p)
-      ? { text: 'No price', cls: 'bg-amber-50 text-amber-900 ring-amber-300' }
-      : passportPaymentBadge(p)
+    : notPayable(p)
+      ? { text: 'Returned: not payable', cls: 'bg-slate-100 text-slate-500 ring-slate-200' }
+      : needsPrice(p)
+        ? { text: 'No price', cls: 'bg-amber-50 text-amber-900 ring-amber-300' }
+        : passportPaymentBadge(p)
 
 const PRICE_SOURCE: Record<string, string> = {
   company: 'standard rate',
@@ -215,7 +228,9 @@ const inputClass =
       class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-muted"
       data-no-passports
     >
-      This party has no passports for this country.
+      <span class="font-semibold text-ink">No passports to tick.</span>
+      This party has no passports going to this country. You can still save the receipt: the money
+      goes to the party's ledger as an advance, not for particular passports.
     </p>
 
     <ul v-else class="mt-3 space-y-3">
@@ -252,6 +267,9 @@ const inputClass =
               >· {{ group.counts.part_paid }} part paid</template
             >
             · <span class="font-semibold text-ink">{{ group.counts.unpaid }} unpaid</span>
+            <template v-if="returnedCount(group.company.id)">
+              · {{ returnedCount(group.company.id) }} returned</template
+            >
           </p>
         </div>
 
@@ -285,7 +303,13 @@ const inputClass =
             <li v-for="p in group.passports" :key="p.id" :data-passport="p.id">
               <label
                 class="flex items-center gap-3 px-3 py-2 text-sm"
-                :class="selectable(p) ? 'cursor-pointer hover:bg-primary-50/50' : 'opacity-70'"
+                :class="
+                  notPayable(p)
+                    ? 'bg-slate-50 opacity-60'
+                    : selectable(p)
+                      ? 'cursor-pointer hover:bg-primary-50/50'
+                      : 'opacity-70'
+                "
               >
                 <input
                   type="checkbox"
