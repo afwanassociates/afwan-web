@@ -568,7 +568,8 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
     expect(fetchPartyPassports).toHaveBeenLastCalledWith(7, { country_code: 'MY' })
     const picker = wrapper.get('[data-passport-picker]')
     expect(picker.get('[data-company="1"] [data-counts]').text()).toContain('2 unpaid')
-    expect(picker.get('[data-passport="11"] [data-status]').text()).toBe('Paid · CR-2026-0002')
+    expect(picker.get('[data-passport="11"] [data-status]').text()).toBe('Paid')
+    expect(picker.get('[data-passport="11"] [data-receipts]').text()).toBe('Receipts: CR-2026-0002')
     expect((picker.get('[data-passport="11"] input').element as HTMLInputElement).disabled).toBe(
       true,
     )
@@ -668,8 +669,9 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
     await choosePayer('Karim Traders')
 
     expect(wrapper.get('[data-company="1"] [data-counts]').text()).toContain('1 part paid')
-    expect(wrapper.get('[data-passport="12"] [data-status]').text()).toBe(
-      'Part paid · CR-2026-0005',
+    expect(wrapper.get('[data-passport="12"] [data-status]').text()).toBe('Part paid')
+    expect(wrapper.get('[data-passport="12"] [data-receipts]').text()).toBe(
+      'Receipts: CR-2026-0005',
     )
     await tick(12)
     expect(wrapper.find('[data-receipt-amount]').exists()).toBe(true)

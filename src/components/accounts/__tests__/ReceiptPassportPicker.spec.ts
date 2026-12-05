@@ -126,8 +126,9 @@ describe('ReceiptPassportPicker', () => {
     expect(selection()[1]).toEqual({ passportIds: [30], amount: '20000.00', fullPayment: false })
     expect(wrapper.findAll('[data-passport]')[0]!.attributes('data-passport')).toBe('30')
     expect(box(30).attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-passport="30"] [data-status]').text()).toBe(
-      'Part paid · CR-2026-0050 · included',
+    expect(wrapper.get('[data-passport="30"] [data-status]').text()).toBe('Part paid · included')
+    expect(wrapper.get('[data-passport="30"] [data-receipts]').text()).toBe(
+      'Receipts: CR-2026-0050',
     )
     expect(wrapper.get('[data-part-paid-note]').text()).toContain(
       'stay on every receipt until they are paid off',
@@ -140,6 +141,23 @@ describe('ReceiptPassportPicker', () => {
     expect(selection()[1]!.passportIds.sort()).toEqual([21, 22, 30])
     await wrapper.get('[data-tick-all]').setValue(false)
     expect(selection()[1]!.passportIds).toEqual([30])
+  })
+
+  it('keeps the badge short and lists many receipts on their own line', async () => {
+    const receipts = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      id: n,
+      receipt_no: `CR-2026-000${n}`,
+      is_full_payment: false,
+      is_approved: true,
+    }))
+    await mountPicker(undefined, [
+      passport(31, { status: 'part_paid', receipts, paid: 10000, due: 35000, must_include: true }),
+    ])
+
+    expect(wrapper.get('[data-passport="31"] [data-status]').text()).toBe('Part paid · included')
+    const line = wrapper.get('[data-passport="31"] [data-receipts]')
+    expect(line.text()).toBe('Receipts: CR-2026-0001, CR-2026-0002 +5 more')
+    expect(line.attributes('title')).toBe(receipts.map((r) => r.receipt_no).join(', '))
   })
 
   it('puts the passports that can be ticked at the top', async () => {

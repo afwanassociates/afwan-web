@@ -323,7 +323,7 @@ const tickedTotal = computed(() =>
 const statusBadge = (p: PartyPassport) =>
   locked(p)
     ? {
-        text: `Part paid · ${p.receipts.map((r) => r.receipt_no).join(', ')} · included`,
+        text: 'Part paid · included',
         cls: 'bg-sky-50 text-sky-900 ring-sky-300',
       }
     : p.on_this_receipt && p.status !== 'part_paid'
@@ -332,7 +332,22 @@ const statusBadge = (p: PartyPassport) =>
         ? { text: 'Returned: not payable', cls: 'bg-slate-100 text-slate-500 ring-slate-200' }
         : needsPrice(p)
           ? { text: 'No price', cls: 'bg-amber-50 text-amber-900 ring-amber-300' }
-          : passportPaymentBadge(p)
+          : { ...passportPaymentBadge(p), text: STATUS_TEXT[p.status] }
+
+/** The badge says only the status; the receipts are listed under the passport. */
+const STATUS_TEXT: Record<PartyPassport['status'], string> = {
+  paid: 'Paid',
+  pending: 'Pending',
+  part_paid: 'Part paid',
+  unpaid: 'Unpaid',
+}
+/** The receipts behind a passport, short: the first two and how many more (all on hover). */
+const receiptsShort = (p: PartyPassport) => {
+  const numbers = p.receipts.map((r) => r.receipt_no)
+  return numbers.length > 2
+    ? `${numbers.slice(0, 2).join(', ')} +${numbers.length - 2} more`
+    : numbers.join(', ')
+}
 
 const PRICE_SOURCE: Record<string, string> = {
   company: 'standard rate',
@@ -487,6 +502,13 @@ const inputClass =
                     {{ p.passport_number }}<template v-if="p.stage"> · {{ p.stage }}</template>
                     <template v-if="p.is_deleted"> · deleted</template>
                   </span>
+                  <span
+                    v-if="p.receipts.length"
+                    class="block truncate text-xs text-slate-500"
+                    :title="p.receipts.map((r) => r.receipt_no).join(', ')"
+                    data-receipts
+                    >Receipts: {{ receiptsShort(p) }}</span
+                  >
                 </span>
                 <span class="text-right text-xs whitespace-nowrap tabular-nums" data-price>
                   <template v-if="p.price !== null && p.price !== undefined">
@@ -510,7 +532,7 @@ const inputClass =
                   </template>
                 </span>
                 <span
-                  class="rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1"
+                  class="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1"
                   :class="statusBadge(p).cls"
                   data-status
                   >{{ statusBadge(p).text }}</span
