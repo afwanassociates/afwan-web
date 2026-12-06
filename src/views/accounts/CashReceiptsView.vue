@@ -542,6 +542,14 @@ const actionClass =
                   </td>
                   <td class="py-3">
                     <div class="flex justify-end gap-1">
+                      <RouterLink
+                        :to="{ name: 'accounts-cash-receipt-print', params: { id: r.id } }"
+                        target="_blank"
+                        :class="[actionClass, 'text-primary-700']"
+                        data-print
+                      >
+                        Print<span class="sr-only"> {{ r.receipt_no }}</span>
+                      </RouterLink>
                       <button
                         v-if="r.can.approve"
                         type="button"

@@ -83,6 +83,11 @@ async function mountView(list: PaymentReportPartyReceipt[]) {
       { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
       { path: '/receipts', name: 'accounts-cash-receipts', component: { template: '<div />' } },
       { path: '/rates', name: 'accounts-party-rates', component: { template: '<div />' } },
+      {
+        path: '/print/:id',
+        name: 'accounts-cash-receipt-print',
+        component: { template: '<div />' },
+      },
     ],
   })
   // Filtered to the party: its details start open.
@@ -117,6 +122,14 @@ describe('PaymentReportView receipts', () => {
     expect(toggle.text()).toBe('Show the latest 5 only')
     await toggle.trigger('click')
     expect(shown()).toHaveLength(5)
+  })
+
+  it('links each receipt to its print view, in a new tab', async () => {
+    await mountView(receipts(4))
+
+    const link = wrapper.get('[data-receipt="CR-2026-0004"] [data-print-receipt]')
+    expect(link.attributes('href')).toBe('/print/4')
+    expect(link.attributes('target')).toBe('_blank')
   })
 
   it('shows every receipt and no button when there are 5 or fewer', async () => {

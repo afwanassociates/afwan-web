@@ -21,6 +21,9 @@ const route = useRoute()
     <RouterView />
   </StaffLayout>
 
+  <!-- A print view (a money receipt): the page alone, nothing around it. -->
+  <RouterView v-else-if="route.meta.layout === 'print'" />
+
   <!-- The public website uses the warm brand theme (see .theme-warm in main.css). -->
   <div v-else class="theme-warm flex min-h-screen flex-col">
     <AppHeader />

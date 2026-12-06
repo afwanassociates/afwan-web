@@ -15,7 +15,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     title?: string
     /** Which layout App.vue renders around the page. Defaults to the public layout. */
-    layout?: 'public' | 'staff'
+    layout?: 'public' | 'staff' | 'print'
     requiresAuth?: boolean
     /** Only for guests (logged-in users are sent to their home). */
     guestOnly?: boolean
@@ -344,6 +344,17 @@ const router = createRouter({
         },
         // Standard rates are on Party Rates now.
         { path: 'standard-rates', redirect: { name: 'accounts-party-rates' } },
+        {
+          // One receipt's print view (money receipt), without the staff menu.
+          path: 'cash-receipts/:id(\\d+)/print',
+          name: 'accounts-cash-receipt-print',
+          component: () => import('@/views/accounts/CashReceiptPrintView.vue'),
+          meta: {
+            layout: 'print',
+            permission: 'accounts.cash',
+            title: staffTitle('Money receipt'),
+          },
+        },
         {
           // The page sets its own title from the party.
           path: 'parties/:id(\\d+)',

@@ -43,6 +43,8 @@ const canSetPrices = computed(() => can('accounts.set_prices'))
 const searchId = useId()
 /** Only the accounts team opens party ledgers (the super admin has no accounts pages). */
 const canOpenLedger = computed(() => !!auth.user && ACCOUNTS_ROLES.includes(auth.user.role))
+/** A receipt's print view: the accounts team, as the Cash Receive page. */
+const canPrintReceipts = computed(() => canOpenLedger.value && can('accounts.cash'))
 
 /*
  * Money is shown per party and company, not per passport (user, 2026-12-06): no paid / part
@@ -934,9 +936,19 @@ usePageHeading(() => HEADING)
                           · {{ APPROVAL_TEXT[r.status].text }}</span
                         >
                       </span>
-                      <span class="font-semibold text-ink tabular-nums" data-receipt-amount>{{
-                        formatMoney(r.amount)
-                      }}</span>
+                      <span class="flex items-center gap-3">
+                        <span class="font-semibold text-ink tabular-nums" data-receipt-amount>{{
+                          formatMoney(r.amount)
+                        }}</span>
+                        <RouterLink
+                          v-if="canPrintReceipts"
+                          :to="{ name: 'accounts-cash-receipt-print', params: { id: r.id } }"
+                          target="_blank"
+                          class="text-xs font-semibold text-primary-700 underline-offset-4 hover:underline"
+                          data-print-receipt
+                          >Print<span class="sr-only"> {{ r.receipt_no }}</span></RouterLink
+                        >
+                      </span>
                     </li>
                   </ul>
                   <button

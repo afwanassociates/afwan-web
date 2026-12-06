@@ -159,6 +159,12 @@ export type CashReceiptPage = Paginated<CashReceipt> & {
   }
 }
 
+/** One receipt with everything on it (for its print view). */
+export async function fetchCashReceipt(id: number): Promise<CashReceipt> {
+  const { data } = await api.get<{ data: CashReceipt }>(`${BASE}/cash-receipts/${id}`)
+  return data.data
+}
+
 /** Receipts, newest first; meta.totals sums every receipt matching the filters. */
 export async function listCashReceipts(params: CashReceiptListParams): Promise<CashReceiptPage> {
   const { data } = await api.get<CashReceiptPage>(`${BASE}/cash-receipts`, { params })
