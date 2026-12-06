@@ -836,6 +836,18 @@ export interface PaymentReportReference {
   due: number | null
   no_price: number
   companies: PaymentReportCompany[]
+  /** The party's receipts, newest first, each with its whole amount. */
+  receipts: PaymentReportPartyReceipt[]
+}
+
+/** One receipt of a party on the payment report: its company lines added up. */
+export interface PaymentReportPartyReceipt {
+  id: number
+  receipt_no: string
+  date: string
+  status: ApprovalStatus
+  is_full_payment: boolean
+  amount: number
 }
 
 export interface PaymentReportParams {

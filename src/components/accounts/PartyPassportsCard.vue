@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
 import { fetchPartyPassports } from '@/api/accounts'
-import { passportPaymentBadge } from '@/lib/accounts'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import type { PartyPassportGroups } from '@/types/accounts'
 
 /**
- * On a party's ledger: the passports the party gave, by company, each paid (an approved cash
- * receipt paid it off), pending (that receipt waits for approval), part paid or unpaid.
- * Every country.
+ * On a party's ledger: the passports the party gave, by company, every country. No paid / part
+ * paid / unpaid per passport: money is followed per party, not per passport (user, 2026-12-06);
+ * the ledger above has what the party paid and owes. Returned passports are marked.
  * `version` changes when receipts may have changed (reloads the list).
  */
 const props = defineProps<{ partyId: number; version?: number }>()
@@ -42,7 +41,11 @@ function toggle(companyId: number) {
   expanded.value = next
 }
 
-const badge = passportPaymentBadge
+/** Returned passports cost nothing: counted apart. */
+const returnedOf = (passports: PartyPassportGroups['data'][number]['passports']) =>
+  passports.filter((p) => p.is_returned).length
+const returnedTotal = (r: PartyPassportGroups) =>
+  r.data.reduce((sum, g) => sum + returnedOf(g.passports), 0)
 </script>
 
 <template>
@@ -55,14 +58,9 @@ const badge = passportPaymentBadge
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <h2 id="party-passports-title" class="text-lg font-bold text-primary-900">Passports</h2>
       <p v-if="result" class="text-sm text-muted" data-total-counts>
-        {{ result.meta.counts.total }} passports · {{ result.meta.counts.paid }} paid
-        <template v-if="result.meta.counts.pending">
-          · {{ result.meta.counts.pending }} pending</template
-        >
-        <template v-if="result.meta.counts.part_paid">
-          · {{ result.meta.counts.part_paid }} part paid</template
-        >
-        · <span class="font-semibold text-ink">{{ result.meta.counts.unpaid }} unpaid</span>
+        {{ result.meta.counts.total }}
+        {{ result.meta.counts.total === 1 ? 'passport' : 'passports' }}
+        <template v-if="returnedTotal(result)"> · {{ returnedTotal(result) }} returned</template>
       </p>
     </div>
     <p v-if="loadError" class="mt-3 text-sm text-red-700" role="alert">{{ loadError }}</p>
@@ -97,12 +95,10 @@ const badge = passportPaymentBadge
             }}</span>
           </span>
           <span class="text-xs text-muted">
-            {{ group.counts.total }} · {{ group.counts.paid }} paid
-            <template v-if="group.counts.pending">· {{ group.counts.pending }} pending</template>
-            <template v-if="group.counts.part_paid"
-              >· {{ group.counts.part_paid }} part paid</template
+            {{ group.counts.total }} {{ group.counts.total === 1 ? 'passport' : 'passports' }}
+            <template v-if="returnedOf(group.passports)">
+              · {{ returnedOf(group.passports) }} returned</template
             >
-            · <span class="font-semibold text-ink">{{ group.counts.unpaid }} unpaid</span>
           </span>
         </button>
         <ul
@@ -124,10 +120,10 @@ const badge = passportPaymentBadge
               </span>
             </span>
             <span
-              class="rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1"
-              :class="badge(p).cls"
+              v-if="p.is_returned"
+              class="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-violet-900 ring-1 ring-violet-300"
               data-status
-              >{{ badge(p).text }}</span
+              >Returned</span
             >
           </li>
         </ul>

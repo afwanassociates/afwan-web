@@ -135,20 +135,6 @@ function splitEqually(cents: number, dues: (number | null)[]): number[] {
   return shares
 }
 
-/** Each ticked passport's share of the typed total, by passport id. */
-const shares = computed<Record<number, number>>(() => {
-  const amount = parseAmount(total.value).amount
-  const ticked = tickedPassports(selection.value)
-  if (!amount || ticked.length === 0) return {}
-  const cents = splitEqually(
-    Math.round(amount * 100),
-    ticked.map((t) =>
-      t.passport.due === null || t.passport.due === undefined ? null : Math.max(0, t.passport.due),
-    ),
-  )
-  return Object.fromEntries(ticked.map((t, i) => [t.passport.id, cents[i]! / 100]))
-})
-
 /** Write the ticks with each company's share of the total (and the one full/part choice). */
 function writeSelection(ticks: Record<number, number[]>) {
   const base: PassportSelection = {}
@@ -331,7 +317,7 @@ const statusBadge = (p: PartyPassport) =>
       : notPayable(p)
         ? { text: 'Returned: not payable', cls: 'bg-slate-100 text-slate-500 ring-slate-200' }
         : needsPrice(p)
-          ? { text: 'No price', cls: 'bg-amber-50 text-amber-900 ring-amber-300' }
+          ? { text: 'No visa price', cls: 'bg-amber-50 text-amber-900 ring-amber-300' }
           : { ...passportPaymentBadge(p), text: STATUS_TEXT[p.status] }
 
 /** The badge says only the status; the receipts are listed under the passport. */
@@ -452,8 +438,7 @@ const inputClass =
             {{ lockedIds(group.company.id).length }} part-paid passport{{
               lockedIds(group.company.id).length === 1 ? ' is' : 's are'
             }}
-            ticked: they stay on every receipt until they are paid off. The amount is split equally
-            over the ticked passports, none getting more than its due.
+            ticked: they stay on every receipt until they are paid off.
           </p>
           <p
             v-if="unpricedCount(group.company.id)"
@@ -463,7 +448,7 @@ const inputClass =
             {{ unpricedCount(group.company.id) }} passport{{
               unpricedCount(group.company.id) === 1 ? ' has' : 's have'
             }}
-            no price, so cash cannot be received for
+            no visa price, so cash cannot be received for
             {{ unpricedCount(group.company.id) === 1 ? 'it' : 'them' }} yet. The Accounts &amp;
             Finance Head sets this company's standard rate or this party's rate first.
           </p>
@@ -516,19 +501,6 @@ const inputClass =
                     <span v-if="p.price_source" class="block text-muted">{{
                       PRICE_SOURCE[p.price_source]
                     }}</span>
-                    <span
-                      v-if="p.due !== null && p.due !== undefined && (p.paid ?? 0) > 0"
-                      class="block font-medium"
-                      :class="p.due > 0 ? 'text-red-700' : 'text-green-700'"
-                      data-due
-                      >Due {{ formatMoney(Math.max(0, p.due)) }}</span
-                    >
-                    <span
-                      v-if="shares[p.id] !== undefined && isTicked(group.company.id, p.id)"
-                      class="block font-semibold text-primary-800"
-                      data-share
-                      >Gets ৳ {{ formatMoney(shares[p.id]!) }}</span
-                    >
                   </template>
                 </span>
                 <span
@@ -592,7 +564,6 @@ const inputClass =
       <p class="mt-1 text-xs text-muted" data-ticked-due>
         Due for the ticked passports:
         <span class="font-semibold text-ink tabular-nums">৳ {{ formatMoney(dueTotal) }}</span>
-        · split equally over them, none getting more than its due.
       </p>
       <fieldset class="mt-2" data-payment-kind>
         <legend class="sr-only">Full or part payment</legend>
@@ -623,27 +594,6 @@ const inputClass =
           </label>
         </div>
       </fieldset>
-      <ul
-        v-if="tickedCompanies > 1 && parseAmount(total).amount"
-        class="mt-2 space-y-0.5 border-t border-primary-100 pt-2 text-xs text-slate-600"
-        data-company-split
-      >
-        <li
-          v-for="group in (groups ?? []).filter((g) => selection[g.company.id])"
-          :key="group.company.id"
-          class="flex justify-between gap-3"
-        >
-          <span
-            >{{ group.company.name }} ·
-            {{ selection[group.company.id]!.passportIds.length }} passport{{
-              selection[group.company.id]!.passportIds.length === 1 ? '' : 's'
-            }}</span
-          >
-          <span class="font-medium text-ink tabular-nums"
-            >৳ {{ formatMoney(parseAmount(selection[group.company.id]!.amount).amount ?? 0) }}</span
-          >
-        </li>
-      </ul>
       <p v-if="overDue" class="mt-2 text-sm text-amber-800" data-over-due>
         More than the ticked passports owe (৳ {{ formatMoney(dueTotal) }}). Tick more passports, or
         save the rest without passports.

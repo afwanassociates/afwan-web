@@ -5,11 +5,9 @@ import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
-import PriceDialog from '@/components/accounts/PriceDialog.vue'
-import { fetchPaymentReport, savePassportPrice } from '@/api/accounts'
+import { fetchPaymentReport } from '@/api/accounts'
 import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
 import { useDebounce } from '@/composables/useDebounce'
-import { useToast } from '@/composables/useToast'
 import { usePageHeading } from '@/composables/usePageHeading'
 import { ACCOUNTS_ROLES, formatMoney } from '@/lib/accounts'
 import { countryName } from '@/lib/companyReport'
@@ -19,28 +17,26 @@ import { useAuthStore } from '@/stores/auth'
 import type {
   PaymentReport,
   PaymentReportParams,
-  PaymentReportPassport,
-  PaymentReportReceipt,
+  PaymentReportPartyReceipt,
+  PaymentReportReference,
   PaymentReportStatus,
   PriceSource,
 } from '@/types/accounts'
 import type { CompanySummary, ReferenceSummary } from '@/types/passport'
 
 /**
- * Payment report (accounts head and super admin): every passport given by a reference, with
- * its company, payment status (paid, pending approval, part paid, unpaid) and each cash
- * receipt behind it, with the price and the due at every level (reference, company,
- * passport). A receipt pays one amount per company for several passports, so a passport's
- * amount is its share of that line (split by price). Prices come from the Passport Rates
- * page; the accounts head sets a reference's rate for a company or one passport's special
- * price here too. Filters live in the URL; the summary covers every filter except status, so
- * the status tabs keep their counts. Returned passports are counted apart (not in the
+ * Payment report (accounts head and super admin): money per reference and company, not per
+ * passport (user, 2026-12-06). Each reference: its passports × their price, what it paid
+ * (approved receipts, plus what waits for approval) and the due, by company; its passports with
+ * their price only; its receipts once, newest first, each with its whole amount (the latest 5,
+ * the rest behind "Show all"). Prices come from the Party
+ * Rates page (standard and party rates); there is no special price on one passport (removed
+ * 2026-12-05). Filters live in the URL. Returned passports are counted apart (not in the
  * passport total); money paid for one stays on its receipt as the reference's credit.
  */
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const toast = useToast()
 /** Only the accounts head sets prices; the super admin reads. */
 const canSetPrices = computed(() => can('accounts.set_prices'))
 
@@ -48,24 +44,16 @@ const searchId = useId()
 /** Only the accounts team opens party ledgers (the super admin has no accounts pages). */
 const canOpenLedger = computed(() => !!auth.user && ACCOUNTS_ROLES.includes(auth.user.role))
 
+/*
+ * Money is shown per party and company, not per passport (user, 2026-12-06): no paid / part
+ * paid / unpaid per passport, so the only tabs are all and returned.
+ */
 const STATUS_TABS: { value: '' | PaymentReportStatus; label: string }[] = [
   { value: '', label: 'All' },
-  { value: 'unpaid', label: 'Unpaid' },
-  { value: 'part_paid', label: 'Part paid' },
-  { value: 'pending', label: 'Pending approval' },
-  { value: 'paid', label: 'Paid' },
   { value: 'returned', label: 'Returned' },
 ]
 
-const STATUS_BADGE: Record<PaymentReportStatus, { text: string; cls: string }> = {
-  paid: { text: 'Paid', cls: 'bg-green-50 text-green-800 ring-green-300' },
-  pending: { text: 'Pending approval', cls: 'bg-amber-50 text-amber-900 ring-amber-300' },
-  part_paid: { text: 'Part paid', cls: 'bg-sky-50 text-sky-900 ring-sky-300' },
-  unpaid: { text: 'Unpaid', cls: 'bg-slate-100 text-slate-700 ring-slate-300' },
-  returned: { text: 'Returned', cls: 'bg-violet-50 text-violet-900 ring-violet-300' },
-}
-
-const APPROVAL_TEXT: Record<PaymentReportReceipt['status'], { text: string; cls: string }> = {
+const APPROVAL_TEXT: Record<PaymentReportPartyReceipt['status'], { text: string; cls: string }> = {
   approved: { text: 'Approved', cls: 'text-green-700' },
   pending: { text: 'Waiting approval', cls: 'text-amber-700' },
   rejected: { text: 'Returned', cls: 'text-red-700' },
@@ -237,6 +225,31 @@ function toggleReference(referenceId: number) {
   if (!next.delete(referenceId)) next.add(referenceId)
   openReferences.value = next
 }
+/*
+ * A party's receipts (newest first, from the API): the latest RECEIPTS_SHOWN, the rest behind
+ * "Show all", in a box with its own scroll, so a party with many receipts keeps a short card.
+ */
+const RECEIPTS_SHOWN = 5
+const allReceipts = ref(new Set<number>())
+const showsAllReceipts = (referenceId: number) => allReceipts.value.has(referenceId)
+function toggleAllReceipts(referenceId: number) {
+  const next = new Set(allReceipts.value)
+  if (!next.delete(referenceId)) next.add(referenceId)
+  allReceipts.value = next
+}
+const shownReceipts = (group: PaymentReportReference) =>
+  showsAllReceipts(group.reference.id) ? group.receipts : group.receipts.slice(0, RECEIPTS_SHOWN)
+/** Approved and waiting totals of a party's receipts, for the heading. */
+function receiptTotals(group: PaymentReportReference): { approved: number; waiting: number } {
+  let approved = 0
+  let waiting = 0
+  for (const r of group.receipts) {
+    if (r.status === 'approved') approved += r.amount
+    else if (r.status === 'pending') waiting += r.amount
+  }
+  return { approved, waiting }
+}
+
 /** The share of the price received (approved), 0 to 100, for the card's progress bar. */
 function receivedPercent(paid: number, price: number): number {
   if (price <= 0) return paid > 0 ? 100 : 0
@@ -285,44 +298,9 @@ function dueText(due: number | null): string {
 const HEADING = {
   title: 'Payment Report',
   subtitle:
-    'Each reference, what it owes and paid for each company, and every passport with its price, receipts and due.',
+    'Each reference: passports × visa price, what it paid and what is due, by company, with its receipts.',
 }
 usePageHeading(() => HEADING)
-
-/* ---------- A special price on one passport (accounts head) ---------- */
-/* Party rates are set on the Party Rates page, standard rates on Standard Rates. */
-
-const priceTarget = ref<{ passportId: number; title: string; value: number | null } | null>(null)
-const priceOpen = ref(false)
-const priceSaving = ref(false)
-const priceError = ref<string | null>(null)
-
-function editPassportPrice(p: PaymentReportPassport) {
-  priceTarget.value = {
-    passportId: p.id,
-    title: `#${p.entry_no} ${p.passport_name}`,
-    value: p.price_source === 'special' ? p.price : null,
-  }
-  priceError.value = null
-  priceOpen.value = true
-}
-
-async function savePrice(price: number | null) {
-  const t = priceTarget.value
-  if (!t || priceSaving.value) return
-  priceSaving.value = true
-  priceError.value = null
-  try {
-    await savePassportPrice(t.passportId, price)
-    toast.success(price === null ? 'Special price removed.' : 'Special price saved.')
-    priceOpen.value = false
-    await load()
-  } catch (error) {
-    priceError.value = errorMessage(error, 'Could not save the price. Please try again.')
-  } finally {
-    priceSaving.value = false
-  }
-}
 </script>
 
 <template>
@@ -359,11 +337,6 @@ async function savePrice(price: number | null) {
         <dd class="mt-0.5 text-xl font-bold text-ink tabular-nums" data-summary-total>
           {{ summary?.total ?? '–' }}
         </dd>
-        <dd v-if="summary" class="mt-0.5 text-xs text-muted">
-          <span class="text-green-700">{{ summary.paid }} paid</span> ·
-          <span class="text-sky-700">{{ summary.part_paid }} part</span> ·
-          <span class="text-red-700">{{ summary.unpaid }} unpaid</span>
-        </dd>
         <dd v-if="summary?.returned" class="mt-0.5 text-xs text-violet-700" data-summary-returned>
           + {{ summary.returned }} returned (not counted)
         </dd>
@@ -390,7 +363,7 @@ async function savePrice(price: number | null) {
               />
             </svg>
           </span>
-          Total price
+          Total visa price
         </dt>
         <dd class="mt-0.5 text-xl font-bold break-words text-ink tabular-nums" data-summary-price>
           {{ summary ? formatMoney(summary.price_total) : '–' }}
@@ -473,8 +446,8 @@ async function savePrice(price: number | null) {
       class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
       data-no-price
     >
-      {{ summary.no_price }} passport{{ summary.no_price === 1 ? ' has' : 's have' }} no price, so
-      the due leaves {{ summary.no_price === 1 ? 'it' : 'them' }} out.
+      {{ summary.no_price }} passport{{ summary.no_price === 1 ? ' has' : 's have' }} no visa price,
+      so the due leaves {{ summary.no_price === 1 ? 'it' : 'them' }} out.
       <RouterLink
         v-if="canSetPrices"
         :to="{ name: 'accounts-party-rates' }"
@@ -646,16 +619,12 @@ async function savePrice(price: number | null) {
                     >
                   </p>
                   <p class="mt-1 text-xs text-muted" data-reference-counts>
-                    <span class="font-semibold text-ink">{{ group.counts.total }}</span> passports ·
-                    <span class="text-green-700">{{ group.counts.paid }} paid</span>
-                    <template v-if="group.counts.part_paid">
-                      · <span class="text-sky-700">{{ group.counts.part_paid }} part paid</span>
+                    <span class="font-semibold text-ink">{{ group.counts.total }}</span>
+                    {{ group.counts.total === 1 ? 'passport' : 'passports' }}
+                    <template v-if="group.receipts.length">
+                      · {{ group.receipts.length }}
+                      {{ group.receipts.length === 1 ? 'receipt' : 'receipts' }}
                     </template>
-                    <template v-if="group.counts.pending">
-                      · <span class="text-amber-700">{{ group.counts.pending }} pending</span>
-                    </template>
-                    ·
-                    <span class="font-semibold text-red-700">{{ group.counts.unpaid }} unpaid</span>
                     <template v-if="group.counts.returned">
                       · <span class="text-violet-700">{{ group.counts.returned }} returned</span>
                     </template>
@@ -678,7 +647,7 @@ async function savePrice(price: number | null) {
                       :aria-valuenow="receivedPercent(group.paid_amount, group.price_total)"
                       aria-valuemin="0"
                       aria-valuemax="100"
-                      aria-label="Received share of the price"
+                      aria-label="Received share of the visa price"
                     >
                       <div
                         class="h-full rounded-full bg-green-500"
@@ -694,7 +663,7 @@ async function savePrice(price: number | null) {
                 </div>
                 <dl class="grid w-full grid-cols-3 gap-2 text-right sm:w-auto sm:gap-3">
                   <div class="rounded-lg bg-white px-3 py-2 ring-1 ring-stroke">
-                    <dt class="text-xs font-medium text-muted">Price</dt>
+                    <dt class="text-xs font-medium text-muted">Visa price</dt>
                     <dd class="font-semibold text-ink tabular-nums">
                       {{ formatMoney(group.price_total) }}
                     </dd>
@@ -769,17 +738,14 @@ async function savePrice(price: number | null) {
                     {{
                       group.reference.name
                     }}
-                    with the price, amount paid and due.
+                    with the passports and their visa price.
                   </caption>
                   <thead class="border-b border-stroke text-muted">
                     <tr>
                       <th scope="col" :class="th">Company</th>
                       <th scope="col" :class="th">Passports</th>
                       <th scope="col" :class="[th, 'text-right']">Rate</th>
-                      <th scope="col" :class="[th, 'text-right']">Price</th>
-                      <th scope="col" :class="[th, 'text-right']">Received</th>
-                      <th scope="col" :class="[th, 'text-right']">Waiting</th>
-                      <th scope="col" :class="[th, 'text-right']">Due</th>
+                      <th scope="col" :class="[th, 'text-right']">Visa price</th>
                       <th scope="col" :class="th"><span class="sr-only">Passports</span></th>
                     </tr>
                   </thead>
@@ -789,27 +755,15 @@ async function savePrice(price: number | null) {
                         <th scope="row" :class="[td, 'text-left font-semibold text-ink']">
                           {{ c.company.name ?? '—' }}
                           <span class="block text-xs font-normal text-muted">
-                            {{ countryName(c.company.country_code) }} · {{ c.receipt_count }}
-                            {{ c.receipt_count === 1 ? 'receipt' : 'receipts' }}
+                            {{ countryName(c.company.country_code) }}
                           </span>
                         </th>
                         <td :class="[td, 'text-xs whitespace-nowrap']">
                           <span class="text-sm font-semibold text-ink tabular-nums">{{
                             c.counts.total
                           }}</span>
-                          <span class="block text-muted">
-                            <span class="text-green-700">{{ c.counts.paid }} paid</span>
-                            <template v-if="c.counts.part_paid">
-                              · <span class="text-sky-700">{{ c.counts.part_paid }} part</span>
-                            </template>
-                            <template v-if="c.counts.pending">
-                              · <span class="text-amber-700">{{ c.counts.pending }} pending</span>
-                            </template>
-                            · <span class="text-red-700">{{ c.counts.unpaid }} unpaid</span>
-                            <template v-if="c.counts.returned">
-                              ·
-                              <span class="text-violet-700">{{ c.counts.returned }} returned</span>
-                            </template>
+                          <span v-if="c.counts.returned" class="block text-violet-700">
+                            + {{ c.counts.returned }} returned
                           </span>
                         </td>
                         <td :class="[td, 'text-right whitespace-nowrap']" data-company-rate>
@@ -833,32 +787,8 @@ async function savePrice(price: number | null) {
                         <td :class="[td, 'text-right tabular-nums whitespace-nowrap']">
                           {{ formatMoney(c.price_total) }}
                           <span v-if="c.no_price" class="block text-xs text-amber-700">
-                            {{ c.no_price }} without price
+                            {{ c.no_price }} without visa price
                           </span>
-                        </td>
-                        <td
-                          :class="[
-                            td,
-                            'text-right font-semibold text-green-700 tabular-nums whitespace-nowrap',
-                          ]"
-                          data-company-paid
-                        >
-                          {{ formatMoney(c.paid_amount) }}
-                        </td>
-                        <td
-                          :class="[td, 'text-right text-amber-700 tabular-nums whitespace-nowrap']"
-                        >
-                          {{ c.pending_amount > 0 ? formatMoney(c.pending_amount) : '—' }}
-                        </td>
-                        <td
-                          :class="[
-                            td,
-                            'text-right tabular-nums whitespace-nowrap',
-                            dueClass(c.due),
-                          ]"
-                          data-company-due
-                        >
-                          {{ dueText(c.due) }}
                         </td>
                         <td :class="[td, 'text-right whitespace-nowrap']">
                           <button
@@ -893,17 +823,15 @@ async function savePrice(price: number | null) {
                         :id="`${passportsId}-${group.reference.id}-${c.company.id}`"
                         class="bg-slate-50/70"
                       >
-                        <td colspan="8" class="px-3 py-3">
-                          <div class="overflow-x-auto rounded-md border border-stroke bg-white">
+                        <td colspan="5" class="px-3 py-3">
+                          <div
+                            class="max-w-xl overflow-x-auto rounded-md border border-stroke bg-white"
+                          >
                             <table class="w-full text-left text-sm" data-passports-table>
                               <thead class="border-b border-stroke text-muted">
                                 <tr>
                                   <th scope="col" :class="th">Passport</th>
-                                  <th scope="col" :class="th">Status</th>
-                                  <th scope="col" :class="[th, 'text-right']">Price</th>
-                                  <th scope="col" :class="th">Receipts</th>
-                                  <th scope="col" :class="[th, 'text-right']">Paid</th>
-                                  <th scope="col" :class="[th, 'text-right']">Due</th>
+                                  <th scope="col" :class="[th, 'text-right']">Visa price</th>
                                 </tr>
                               </thead>
                               <tbody class="divide-y divide-stroke">
@@ -920,38 +848,6 @@ async function savePrice(price: number | null) {
                                       }}<template v-if="p.stage"> · {{ p.stage }}</template>
                                     </span>
                                   </td>
-                                  <td :class="td">
-                                    <span
-                                      class="rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ring-1"
-                                      :class="STATUS_BADGE[p.status].cls"
-                                      data-status
-                                    >
-                                      {{ STATUS_BADGE[p.status].text }}
-                                    </span>
-                                    <span
-                                      v-if="p.short"
-                                      class="mt-1 block text-xs font-semibold whitespace-nowrap text-red-700"
-                                      data-short
-                                    >
-                                      Marked full · {{ formatMoney(p.due ?? 0) }} short
-                                    </span>
-                                    <span
-                                      v-if="p.is_returned"
-                                      class="mt-1 block text-xs"
-                                      :class="
-                                        p.paid_amount + p.pending_amount > 0.004
-                                          ? 'font-semibold text-sky-700'
-                                          : 'text-muted'
-                                      "
-                                      data-returned-note
-                                    >
-                                      <template v-if="p.paid_amount + p.pending_amount > 0.004">
-                                        {{ formatMoney(p.paid_amount + p.pending_amount) }} paid:
-                                        credit to the reference
-                                      </template>
-                                      <template v-else>No price due</template>
-                                    </span>
-                                  </td>
                                   <td
                                     :class="[td, 'text-right whitespace-nowrap']"
                                     data-passport-price
@@ -964,116 +860,19 @@ async function savePrice(price: number | null) {
                                         "
                                         >{{ formatMoney(p.price) }}</span
                                       >
-                                      <span
-                                        class="block text-xs"
-                                        :class="
-                                          p.price_source === 'special'
-                                            ? 'font-semibold text-violet-700'
-                                            : 'text-muted'
-                                        "
-                                      >
+                                      <span class="block text-xs text-muted">
                                         {{
-                                          p.price_source ? PRICE_SOURCE_TEXT[p.price_source] : ''
+                                          p.is_returned
+                                            ? 'Returned: no price due'
+                                            : p.price_source
+                                              ? PRICE_SOURCE_TEXT[p.price_source]
+                                              : ''
                                         }}
                                       </span>
                                     </template>
                                     <span v-else class="text-xs font-semibold text-amber-700"
-                                      >No price</span
+                                      >No visa price</span
                                     >
-                                    <button
-                                      v-if="canSetPrices"
-                                      type="button"
-                                      class="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-primary-800 hover:underline"
-                                      data-edit-passport-price
-                                      @click="editPassportPrice(p)"
-                                    >
-                                      <svg
-                                        class="h-3.5 w-3.5"
-                                        viewBox="0 0 20 20"
-                                        fill="currentColor"
-                                        aria-hidden="true"
-                                      >
-                                        <path
-                                          d="M13.6 3.4a2 2 0 0 1 2.8 2.8l-8.6 8.6-3.6.8.8-3.6 8.6-8.6z"
-                                        />
-                                      </svg>
-                                      {{ p.price_source === 'special' ? 'Edit' : 'Special price' }}
-                                    </button>
-                                  </td>
-                                  <td :class="td">
-                                    <ul
-                                      v-if="p.receipts.length"
-                                      class="space-y-1 text-xs"
-                                      data-receipts
-                                    >
-                                      <li
-                                        v-for="r in p.receipts"
-                                        :key="r.id"
-                                        class="whitespace-nowrap"
-                                        :data-receipt="r.receipt_no"
-                                      >
-                                        <RouterLink
-                                          v-if="canOpenLedger"
-                                          :to="{
-                                            name: 'accounts-cash-receipts',
-                                            query: { q: r.receipt_no },
-                                          }"
-                                          class="font-mono font-semibold text-primary-800 underline-offset-4 hover:underline"
-                                          >{{ r.receipt_no }}</RouterLink
-                                        >
-                                        <span v-else class="font-mono font-semibold text-ink">{{
-                                          r.receipt_no
-                                        }}</span>
-                                        <span class="text-muted">
-                                          · {{ toDisplayDate(r.date) }} ·
-                                        </span>
-                                        <span
-                                          class="font-semibold"
-                                          :class="r.is_full_payment ? 'text-ink' : 'text-sky-800'"
-                                          >{{ r.is_full_payment ? 'Full' : 'Part' }}</span
-                                        >
-                                        <span class="text-muted"> · </span>
-                                        <span class="font-semibold text-ink tabular-nums">{{
-                                          formatMoney(r.share)
-                                        }}</span>
-                                        <span
-                                          v-if="r.line_passports > 1"
-                                          class="text-muted"
-                                          title="Split equally over the passports, none getting more than its due"
-                                        >
-                                          (of {{ formatMoney(r.line_amount) }} for
-                                          {{ r.line_passports }})</span
-                                        >
-                                        <span
-                                          class="font-medium"
-                                          :class="APPROVAL_TEXT[r.status].cls"
-                                        >
-                                          · {{ APPROVAL_TEXT[r.status].text }}</span
-                                        >
-                                      </li>
-                                    </ul>
-                                    <span v-else class="text-xs text-muted">No receipt yet</span>
-                                  </td>
-                                  <td :class="[td, 'text-right whitespace-nowrap tabular-nums']">
-                                    <span class="font-semibold text-green-700" data-paid-amount>{{
-                                      formatMoney(p.paid_amount)
-                                    }}</span>
-                                    <span
-                                      v-if="p.pending_amount > 0"
-                                      class="block text-xs text-amber-700"
-                                    >
-                                      + {{ formatMoney(p.pending_amount) }} waiting
-                                    </span>
-                                  </td>
-                                  <td
-                                    :class="[
-                                      td,
-                                      'text-right whitespace-nowrap tabular-nums',
-                                      dueClass(p.due),
-                                    ]"
-                                    data-passport-due
-                                  >
-                                    {{ dueText(p.due) }}
                                   </td>
                                 </tr>
                               </tbody>
@@ -1084,6 +883,80 @@ async function savePrice(price: number | null) {
                     </template>
                   </tbody>
                 </table>
+
+                <!-- The party's receipts: one amount each -->
+                <div class="border-t border-stroke px-4 py-3 sm:px-5" data-party-receipts>
+                  <h3 class="text-xs text-muted" data-receipts-heading>
+                    <span class="font-semibold tracking-wider uppercase">Receipts</span>
+                    <template v-if="group.receipts.length">
+                      · <span class="font-semibold text-ink">{{ group.receipts.length }}</span>
+                      · Approved
+                      <span class="font-semibold text-green-700 tabular-nums">{{
+                        formatMoney(receiptTotals(group).approved)
+                      }}</span>
+                      <template v-if="receiptTotals(group).waiting > 0">
+                        · Waiting
+                        <span class="font-semibold text-amber-700 tabular-nums">{{
+                          formatMoney(receiptTotals(group).waiting)
+                        }}</span>
+                      </template>
+                    </template>
+                  </h3>
+                  <ul
+                    v-if="group.receipts.length"
+                    class="mt-2 divide-y divide-stroke text-sm"
+                    :class="
+                      showsAllReceipts(group.reference.id) ? 'max-h-80 overflow-y-auto pr-1' : ''
+                    "
+                    data-receipt-list
+                  >
+                    <li
+                      v-for="r in shownReceipts(group)"
+                      :key="r.id"
+                      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5"
+                      :data-receipt="r.receipt_no"
+                    >
+                      <span>
+                        <RouterLink
+                          v-if="canOpenLedger"
+                          :to="{ name: 'accounts-cash-receipts', query: { q: r.receipt_no } }"
+                          class="font-mono font-semibold text-primary-800 underline-offset-4 hover:underline"
+                          >{{ r.receipt_no }}</RouterLink
+                        >
+                        <span v-else class="font-mono font-semibold text-ink">{{
+                          r.receipt_no
+                        }}</span>
+                        <span class="text-muted"> · {{ toDisplayDate(r.date) }} · </span>
+                        <span class="text-muted">{{
+                          r.is_full_payment ? 'Full payment' : 'Part payment'
+                        }}</span>
+                        <span class="font-medium" :class="APPROVAL_TEXT[r.status].cls">
+                          · {{ APPROVAL_TEXT[r.status].text }}</span
+                        >
+                      </span>
+                      <span class="font-semibold text-ink tabular-nums" data-receipt-amount>{{
+                        formatMoney(r.amount)
+                      }}</span>
+                    </li>
+                  </ul>
+                  <button
+                    v-if="group.receipts.length > RECEIPTS_SHOWN"
+                    type="button"
+                    class="mt-2 text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
+                    :aria-expanded="showsAllReceipts(group.reference.id) ? 'true' : 'false'"
+                    data-toggle-receipts
+                    @click="toggleAllReceipts(group.reference.id)"
+                  >
+                    {{
+                      showsAllReceipts(group.reference.id)
+                        ? `Show the latest ${RECEIPTS_SHOWN} only`
+                        : `Show all ${group.receipts.length} receipts`
+                    }}
+                  </button>
+                  <p v-else-if="group.receipts.length === 0" class="mt-1 text-sm text-muted">
+                    No receipt yet.
+                  </p>
+                </div>
               </div>
             </li>
           </ul>
@@ -1097,18 +970,5 @@ async function savePrice(price: number | null) {
         </div>
       </div>
     </section>
-
-    <PriceDialog
-      v-if="canSetPrices"
-      v-model:open="priceOpen"
-      :title="`Special price: ${priceTarget?.title ?? ''}`"
-      description="A special price for this passport only. Remove it to go back to the party rate or the standard rate."
-      :value="priceTarget?.value ?? null"
-      :removable="priceTarget !== null && priceTarget.value !== null"
-      remove-label="Remove special price"
-      :busy="priceSaving"
-      :error="priceError"
-      @save="savePrice"
-    />
   </div>
 </template>

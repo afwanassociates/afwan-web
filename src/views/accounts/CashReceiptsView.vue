@@ -470,7 +470,8 @@ const actionClass =
                     >
                       {{ r.party.type === 'owner' ? 'Capital' : r.receipt_type_label }}
                     </span>
-                    <!-- What a party's recruitment money paid for, per company. -->
+                    <!-- What a party's recruitment money paid for, per company: the passports, -->
+                    <!-- no amount per company (the receipt's amount is one, user 2026-12-06). -->
                     <!-- Click "N passports" to list them under the company. -->
                     <ul v-if="r.companies?.length" class="mt-1.5 space-y-0.5 text-xs" data-paid-for>
                       <li v-for="c in r.companies" :key="c.company_id">
@@ -491,10 +492,7 @@ const actionClass =
                             }}
                           </button>
                           <span v-else class="text-muted">0 passports</span>
-                          <span class="text-muted">
-                            · {{ formatMoney(c.amount) }}
-                            <template v-if="!c.is_full_payment">· Part payment</template></span
-                          >
+                          <span v-if="!c.is_full_payment" class="text-muted"> · Part payment</span>
                         </span>
                         <ol
                           v-if="isOpen(r.id, c.company_id)"

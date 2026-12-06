@@ -77,16 +77,17 @@ const box = (id: number) => wrapper.get(`[data-passport="${id}"] input[type="che
 afterEach(() => wrapper.unmount())
 
 describe('ReceiptPassportPicker', () => {
-  it('shows each price and due, and blocks a passport without a price', async () => {
+  it('shows each price (no amount per passport), and blocks a passport without a price', async () => {
     await mountPicker()
 
     expect(wrapper.get('[data-passport="21"] [data-price]').text()).toContain('45,000.00')
     expect(wrapper.get('[data-passport="21"] [data-price]').text()).toContain('standard rate')
     expect(wrapper.get('[data-passport="22"] [data-price]').text()).toContain('party rate')
-    expect(wrapper.get('[data-passport="22"] [data-due]').text()).toBe('Due 30,000.00')
-    expect(wrapper.get('[data-passport="23"] [data-status]').text()).toBe('No price')
+    // Money is shown per party, not per passport (user, 2026-12-06).
+    expect(wrapper.find('[data-passport="22"] [data-due]').exists()).toBe(false)
+    expect(wrapper.get('[data-passport="23"] [data-status]').text()).toBe('No visa price')
     expect(box(23).attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-no-price]').text()).toContain('1 passport has no price')
+    expect(wrapper.get('[data-no-price]').text()).toContain('1 passport has no visa price')
   })
 
   it('hides returned passports until asked, then shows them last as not payable', async () => {

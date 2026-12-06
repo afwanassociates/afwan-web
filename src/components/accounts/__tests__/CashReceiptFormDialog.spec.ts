@@ -611,9 +611,9 @@ describe('CashReceiptFormDialog: passports the money pays for', () => {
 
     // 70,000 equally is 23,333.33 each: #12 and #13 owe only 20,000, so #21 gets the rest.
     await wrapper.get('[data-total-input]').setValue('70000')
-    expect(wrapper.get('[data-passport="12"] [data-share]').text()).toBe('Gets ৳ 20,000.00')
-    expect(wrapper.get('[data-passport="21"] [data-share]').text()).toBe('Gets ৳ 30,000.00')
-    expect(wrapper.get('[data-company-split]').text()).toContain('40,000.00')
+    // No amount per passport or per company on screen; only the one total.
+    expect(wrapper.find('[data-share]').exists()).toBe(false)
+    expect(wrapper.find('[data-company-split]').exists()).toBe(false)
     expect(
       (wrapper.get('[data-field="amount"] input[data-lines-total]').element as HTMLInputElement)
         .value,

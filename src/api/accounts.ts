@@ -26,7 +26,6 @@ import type {
   PassportRates,
   PaymentReport,
   PaymentReportParams,
-  PriceSource,
   RateSaveResult,
   PartyTransaction,
   PartyTransactionPayload,
@@ -479,17 +478,5 @@ export async function saveReferenceRate(
     rate,
     update_existing: updateExisting,
   })
-  return data
-}
-
-/** A special price on one passport (null goes back to the rate). Accounts head only. */
-export async function savePassportPrice(
-  passportId: number,
-  price: number | null,
-): Promise<{ price: number | null; price_source: PriceSource | null }> {
-  const { data } = await api.put<{ price: number | null; price_source: PriceSource | null }>(
-    `/api/payment-report/passports/${passportId}/price`,
-    { price },
-  )
   return data
 }

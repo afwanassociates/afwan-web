@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import PaymentReportView from '../PaymentReportView.vue'
+import { fetchPaymentReport } from '@/api/accounts'
+import { useAuthStore } from '@/stores/auth'
+import { makeUser } from '@/test/helpers'
+import type { PaymentReport, PaymentReportPartyReceipt } from '@/types/accounts'
+
+vi.mock('@/api/accounts', () => ({ fetchPaymentReport: vi.fn() }))
+vi.mock('@/api/reports', () => ({ fetchCompanyReport: vi.fn(), fetchReportReferences: vi.fn() }))
+
+const counts = {
+  total: 9,
+  paid: 0,
+  pending: 0,
+  part_paid: 9,
+  unpaid: 0,
+  returned: 0,
+  returned_paid: 0,
+  returned_credit: 0,
+}
+
+/** n receipts, newest first (as the API sends them): the newest two wait for approval. */
+const receipts = (n: number): PaymentReportPartyReceipt[] =>
+  Array.from({ length: n }, (_, i) => ({
+    id: n - i,
+    receipt_no: `CR-2026-${String(n - i).padStart(4, '0')}`,
+    date: '2026-12-05',
+    status: i < 2 ? 'pending' : 'approved',
+    is_full_payment: false,
+    amount: 1000,
+  }))
+
+function report(list: PaymentReportPartyReceipt[]): PaymentReport {
+  return {
+    data: [
+      {
+        reference: {
+          id: 60,
+          code: 'PT-0060',
+          name: 'Dhaka Sunrise Overseas',
+          type_label: 'Agency',
+          mobile: null,
+        },
+        counts,
+        paid_amount: 0,
+        pending_amount: 0,
+        price_total: 394000,
+        due: 394000,
+        no_price: 0,
+        companies: [],
+        receipts: list,
+      },
+    ],
+    summary: {
+      ...counts,
+      paid_amount: 0,
+      pending_amount: 0,
+      receipt_count: list.length,
+      price_total: 394000,
+      no_price: 0,
+      due: 394000,
+    },
+    filters: { reference: null, company: null },
+    meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+  }
+}
+
+let wrapper: VueWrapper
+
+async function mountView(list: PaymentReportPartyReceipt[]) {
+  vi.mocked(fetchPaymentReport).mockResolvedValue(report(list))
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore().user = makeUser({ role: 'accounts_head' })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: PaymentReportView },
+      // Pages the report links to.
+      { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
+      { path: '/receipts', name: 'accounts-cash-receipts', component: { template: '<div />' } },
+      { path: '/rates', name: 'accounts-party-rates', component: { template: '<div />' } },
+    ],
+  })
+  // Filtered to the party: its details start open.
+  await router.push('/?reference_id=60')
+  wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [pinia, router] } })
+  await flushPromises()
+}
+
+const shown = () => wrapper.findAll('[data-receipt-list] [data-receipt]')
+
+afterEach(() => {
+  wrapper?.unmount()
+  vi.clearAllMocks()
+})
+
+describe('PaymentReportView receipts', () => {
+  it('shows the latest 5 of many receipts, with the totals, and the rest on request', async () => {
+    await mountView(receipts(50))
+
+    const heading = wrapper.get('[data-receipts-heading]').text()
+    expect(heading).toContain('50')
+    expect(heading).toContain('Approved 48,000.00')
+    expect(heading).toContain('Waiting 2,000.00')
+    expect(shown()).toHaveLength(5)
+    expect(shown()[0]!.text()).toContain('CR-2026-0050')
+
+    const toggle = wrapper.get('[data-toggle-receipts]')
+    expect(toggle.text()).toBe('Show all 50 receipts')
+    await toggle.trigger('click')
+    expect(shown()).toHaveLength(50)
+    expect(wrapper.get('[data-receipt-list]').classes()).toContain('overflow-y-auto')
+    expect(toggle.text()).toBe('Show the latest 5 only')
+    await toggle.trigger('click')
+    expect(shown()).toHaveLength(5)
+  })
+
+  it('shows every receipt and no button when there are 5 or fewer', async () => {
+    await mountView(receipts(4))
+
+    expect(shown()).toHaveLength(4)
+    expect(wrapper.find('[data-toggle-receipts]').exists()).toBe(false)
+  })
+
+  it('says when there is no receipt yet', async () => {
+    await mountView([])
+
+    expect(wrapper.get('[data-party-receipts]').text()).toContain('No receipt yet.')
+  })
+})

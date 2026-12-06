@@ -205,26 +205,26 @@ describe('PartyLedgerView', () => {
     await mountView()
     const row = () => wrapper.get('[data-line="13"]')
     expect(row().text()).toContain('Passport #21')
-    expect(row().get('[data-passport-price]').text()).toBe('Passport price')
+    expect(row().get('[data-passport-price]').text()).toBe('Visa price')
     expect(row().find('a[data-passport-price]').exists()).toBe(false)
     expect(row().find('[data-voucher]').exists()).toBe(false)
     wrapper.unmount()
 
     await mountView('/accounts/parties/5', 'accounts_head')
     const link = row().get('a[data-passport-price]')
-    expect(link.text()).toBe('Price')
+    expect(link.text()).toBe('Visa price')
     expect(link.attributes('href')).toBe('/payment-report?reference_id=5')
   })
 
-  it("shows the party's passports by company, each paid or unpaid", async () => {
+  it("shows the party's passports by company, without paid or unpaid per passport", async () => {
     await mountView()
 
     const card = wrapper.get('[data-party-passports]')
-    expect(card.get('[data-total-counts]').text()).toContain('1 unpaid')
+    expect(card.get('[data-total-counts]').text()).not.toContain('unpaid')
     expect(card.find('[data-passport="11"]').exists()).toBe(false)
     await card.get('[data-company="1"] button').trigger('click')
-    expect(card.get('[data-passport="11"] [data-status]').text()).toBe('Paid · CR-2026-0002')
-    expect(card.get('[data-passport="12"] [data-status]').text()).toBe('Unpaid')
+    expect(card.get('[data-passport="11"]').text()).not.toContain('Paid')
+    expect(card.find('[data-passport="12"] [data-status]').exists()).toBe(false)
   })
 
   it('shows the party, the summary and each line with its running balance', async () => {
