@@ -87,6 +87,9 @@ async function mountView(role: Role = 'accounts', path = '/accounts/cash/book') 
       },
       { path: '/accounts/parties/:id', name: 'accounts-party-ledger', component: Empty },
       { path: '/accounts/approvals', name: 'accounts-approvals', component: Empty },
+      { path: '/print/r/:id', name: 'accounts-cash-receipt-print', component: Empty },
+      { path: '/print/p/:id', name: 'accounts-cash-payment-print', component: Empty },
+      { path: '/print/t/:id', name: 'accounts-cash-transfer-print', component: Empty },
     ],
   })
   await router.push(path)
@@ -201,6 +204,34 @@ describe('Cash section', () => {
     expect(wrapper.find('[data-day-closing]').text()).toBe('1,200.00')
     expect(wrapper.find('[data-total-in]').text()).toBe('500.00')
     expect(wrapper.find('tfoot [data-closing]').text()).toBe('1,200.00')
+  })
+
+  it('shows the dates beside the Search filter button; picked dates count as a filter', async () => {
+    await mountView()
+
+    // This month is the default: not a filter.
+    expect(wrapper.get('[data-range]').text()).toBe('01-10-2026 – 20-10-2026')
+    expect(wrapper.find('[data-filters-count]').exists()).toBe(false)
+
+    await wrapper.get('[data-today]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-range]').text()).toBe('20-10-2026 – 20-10-2026')
+    expect(wrapper.get('[data-filters-count]').text()).toBe('2')
+
+    await wrapper.get('[data-clear-filters]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-range]').text()).toBe('01-10-2026 – 20-10-2026')
+  })
+
+  it("prints each line's receipt or voucher, in a new tab", async () => {
+    await mountView()
+
+    const receipt = wrapper.get('[data-line="receipt-1"] [data-print]')
+    expect(receipt.attributes('href')).toBe('/print/r/1')
+    expect(receipt.attributes('target')).toBe('_blank')
+    expect(wrapper.get('[data-line="payment-2"] [data-print]').attributes('href')).toBe(
+      '/print/p/2',
+    )
   })
 
   it('switches to today and to all dates', async () => {

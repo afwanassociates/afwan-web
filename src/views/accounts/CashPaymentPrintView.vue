@@ -1,0 +1,111 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import PrintDocument from '@/components/accounts/PrintDocument.vue'
+import { fetchCashPayment } from '@/api/accounts'
+import { company } from '@/data/company'
+import { paymentMethodText } from '@/lib/accounts'
+import { errorMessage } from '@/lib/errors'
+import type { CashPayment } from '@/types/accounts'
+
+/**
+ * A cash payment's print view (payment voucher), opened in its own tab from the Cash Payment
+ * list: who was paid (a party, an owner, a recruitment agent or another payee), the amount, how
+ * it was paid and what for (refund, owner loan, expense with its category, agent payment; the
+ * purpose and bill no.). The letterhead, amount, approval and signatures are PrintDocument's.
+ */
+const route = useRoute()
+const payment = ref<CashPayment | null>(null)
+const loadError = ref<string | null>(null)
+
+watch(
+  () => Number(route.params.id),
+  async (id) => {
+    payment.value = null
+    loadError.value = null
+    try {
+      payment.value = await fetchCashPayment(id)
+      document.title = `Payment voucher ${payment.value.payment_no}`
+    } catch (error) {
+      loadError.value = errorMessage(error, 'Could not load the payment. Please try again.')
+    }
+  },
+  { immediate: true },
+)
+
+const doc = computed(() => {
+  const p = payment.value
+  if (!p) return null
+  return {
+    title: 'Payment Voucher',
+    number: p.payment_no,
+    date: p.date,
+    status: p.status,
+    amountLabel: 'Amount paid',
+    amount: p.amount,
+    preparedBy: p.prepared_by ?? p.created_by ?? null,
+    approvedBy: p.approved_by ?? null,
+    approvedAt: p.approved_at,
+    signatures: ['Received by (payee)', 'Prepared by', `Authorized signature · ${company.name}`],
+  }
+})
+
+/** The payee's code and contact: a party's or owner's, or an agent's RL number. */
+const payeeCode = computed(() => {
+  const p = payment.value
+  const code = p?.party?.code ?? p?.agent?.code ?? null
+  // An agent's payee name already ends with its code: "Harmony Agency (AG-002)".
+  return code && !p!.payee_name.includes(code) ? code : null
+})
+const payeeContact = computed(() => {
+  const p = payment.value
+  if (!p) return ''
+  if (p.agent) return p.agent.rl_number ?? ''
+  return [p.party?.mobile ? `Mobile: ${p.party.mobile}` : null, p.party?.address]
+    .filter(Boolean)
+    .join(' · ')
+})
+
+/** What for: the payment type, with an expense's category. */
+const forText = computed(() => {
+  const p = payment.value
+  if (!p) return ''
+  return [p.payment_type_label, p.expense_category_label].filter(Boolean).join(' · ')
+})
+</script>
+
+<template>
+  <PrintDocument noun="the payment" :error="loadError" :doc="doc">
+    <template v-if="payment" #who>
+      <p class="text-xs text-slate-500 uppercase">Paid to</p>
+      <p class="text-base font-bold" data-payee>
+        {{ payment.payee_name }}
+        <span v-if="payeeCode" class="font-mono text-sm font-normal text-slate-600">
+          ({{ payeeCode }})</span
+        >
+      </p>
+      <p class="text-slate-600">
+        {{ payment.payee_type_label }}<template v-if="payeeContact"> · {{ payeeContact }}</template>
+      </p>
+    </template>
+
+    <dl v-if="payment" class="mt-5 grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5">
+      <dt class="text-slate-500">Paid by</dt>
+      <dd data-paid-by>{{ paymentMethodText(payment) }}</dd>
+      <dt class="text-slate-500">For</dt>
+      <dd data-for>{{ forText }}</dd>
+      <template v-if="payment.purpose">
+        <dt class="text-slate-500">Purpose</dt>
+        <dd data-purpose>{{ payment.purpose }}</dd>
+      </template>
+      <template v-if="payment.bill_no">
+        <dt class="text-slate-500">Bill no.</dt>
+        <dd data-bill-no>{{ payment.bill_no }}</dd>
+      </template>
+      <template v-if="payment.note">
+        <dt class="text-slate-500">Note</dt>
+        <dd>{{ payment.note }}</dd>
+      </template>
+    </dl>
+  </PrintDocument>
+</template>

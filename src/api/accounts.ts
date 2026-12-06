@@ -231,6 +231,12 @@ export type CashPaymentPage = Paginated<CashPayment> & {
   }
 }
 
+/** One payment with everything on it (for its print view). */
+export async function fetchCashPayment(id: number): Promise<CashPayment> {
+  const { data } = await api.get<{ data: CashPayment }>(`${BASE}/cash-payments/${id}`)
+  return data.data
+}
+
 /** Payments, newest first; meta.totals sums every payment matching the filters. */
 export async function listCashPayments(params: CashPaymentListParams): Promise<CashPaymentPage> {
   const { data } = await api.get<CashPaymentPage>(`${BASE}/cash-payments`, { params })
@@ -272,6 +278,12 @@ export type CashTransferPage = Paginated<CashTransfer> & {
     totals: CashTransferTotals
     pending: PendingTotals
   }
+}
+
+/** One deposit or withdrawal with everything on it (for its print view). */
+export async function fetchCashTransfer(id: number): Promise<CashTransfer> {
+  const { data } = await api.get<{ data: CashTransfer }>(`${BASE}/cash-transfers/${id}`)
+  return data.data
 }
 
 export async function listCashTransfers(params: CashTransferListParams): Promise<CashTransferPage> {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
+import PrintLink from '@/components/accounts/PrintLink.vue'
+import SearchFilterPanel from '@/components/accounts/SearchFilterPanel.vue'
 import { fetchCashBook } from '@/api/accounts'
 import { formatMoney } from '@/lib/accounts'
 import { businessToday, toDisplayDate } from '@/lib/dates'
@@ -106,6 +108,22 @@ function setRange(changes: Partial<{ from: string; to: string }>) {
 const from = computed({ get: () => range.value.from, set: (v: string) => setRange({ from: v }) })
 const to = computed({ get: () => range.value.to, set: (v: string) => setRange({ to: v }) })
 
+/** Dates picked in the URL (this month is the default, not a filter). */
+const filterCount = computed(() =>
+  text(route.query.all) === '1' ? 1 : [route.query.from, route.query.to].filter(Boolean).length,
+)
+/** Back to this month. */
+function clearRange() {
+  router.replace({ query: bookKind.value !== 'cash' ? { book: bookKind.value } : {} })
+}
+/** The dates shown, beside the Search filter button. */
+const rangeText = computed(() => {
+  if (range.value.all) return 'All dates'
+  const from = range.value.from ? toDisplayDate(range.value.from) : '…'
+  const to = range.value.to ? toDisplayDate(range.value.to) : '…'
+  return `${from} – ${to}`
+})
+
 function today() {
   const day = businessToday()
   setRange({ from: day, to: day })
@@ -153,6 +171,16 @@ function entryLink(line: CashBookLine) {
   return { name, query: { q: line.reference } }
 }
 
+/** The line's money receipt or voucher (print view). */
+function printLink(line: CashBookLine) {
+  const name = {
+    receipt: 'accounts-cash-receipt-print',
+    payment: 'accounts-cash-payment-print',
+    transfer: 'accounts-cash-transfer-print',
+  }[line.kind]
+  return { name, params: { id: line.id } }
+}
+
 function print() {
   window.print()
 }
@@ -164,9 +192,44 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
 
 <template>
   <section class="glass-card p-4 sm:p-6" aria-labelledby="cash-book-title">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <h2 id="cash-book-title" class="text-lg font-bold text-primary-900">{{ words.label }}</h2>
-      <div role="search" class="flex flex-wrap items-end gap-4 print:hidden">
+    <SearchFilterPanel :count="filterCount" @clear="clearRange">
+      <!-- The books on the left (the current one marked); the title only prints -->
+      <template #title>
+        <h2
+          id="cash-book-title"
+          class="sr-only text-lg font-bold text-primary-900 print:not-sr-only"
+        >
+          {{ words.label }}
+        </h2>
+        <nav aria-label="Books" class="flex flex-wrap gap-2 print:hidden" data-books>
+          <RouterLink
+            v-for="kind in BOOK_KEYS"
+            :key="kind"
+            :to="bookLink(kind)"
+            class="rounded-lg px-3 py-1.5 text-sm font-semibold"
+            :class="
+              bookKind === kind
+                ? 'bg-primary-100 text-primary-900 ring-1 ring-primary-600'
+                : 'bg-white text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50'
+            "
+            :aria-current="bookKind === kind ? 'page' : undefined"
+            :data-book="kind"
+          >
+            {{ BOOKS[kind].label }}
+          </RouterLink>
+        </nav>
+      </template>
+      <template #actions>
+        <span class="text-sm text-muted" data-range>{{ rangeText }}</span>
+        <button
+          type="button"
+          class="rounded-full px-4 py-2 text-sm font-semibold text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50"
+          @click="print"
+        >
+          Print
+        </button>
+      </template>
+      <div class="flex flex-wrap items-end gap-4">
         <div class="w-full sm:w-44">
           <label :for="fromId" class="block text-sm font-medium text-slate-700">From</label>
           <input :id="fromId" v-model.lazy="from" type="date" :class="inputClass" data-from />
@@ -192,33 +255,8 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
         >
           All dates
         </button>
-        <button
-          type="button"
-          class="mb-0.5 rounded-full px-4 py-2 text-sm font-semibold text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50"
-          @click="print"
-        >
-          Print
-        </button>
       </div>
-    </div>
-
-    <nav aria-label="Books" class="mt-4 flex flex-wrap gap-2 print:hidden" data-books>
-      <RouterLink
-        v-for="kind in BOOK_KEYS"
-        :key="kind"
-        :to="bookLink(kind)"
-        class="rounded-lg px-3 py-1.5 text-sm font-semibold"
-        :class="
-          bookKind === kind
-            ? 'bg-primary-100 text-primary-900 ring-1 ring-primary-600'
-            : 'bg-white text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50'
-        "
-        :aria-current="bookKind === kind ? 'page' : undefined"
-        :data-book="kind"
-      >
-        {{ BOOKS[kind].label }}
-      </RouterLink>
-    </nav>
+    </SearchFilterPanel>
 
     <div v-if="loadError" role="alert" class="space-y-4 py-10 text-center" data-error>
       <p class="text-red-700">{{ loadError }}</p>
@@ -279,6 +317,8 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
                 >
                   {{ line.reference }}
                 </RouterLink>
+                <!-- Its receipt or voucher (the book has approved entries only) -->
+                <PrintLink :to="printLink(line)" :label="line.reference" />
               </td>
               <td :class="TABLE_TD">
                 <RouterLink

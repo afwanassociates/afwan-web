@@ -71,7 +71,10 @@ let router: Router
 async function mountView(path = '/') {
   router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', name: 'accounts-expenses', component: ExpensesView }],
+    routes: [
+      { path: '/', name: 'accounts-expenses', component: ExpensesView },
+      { path: '/print/:id', name: 'accounts-cash-payment-print', component: ExpensesView },
+    ],
   })
   await router.push(path)
   wrapper = mount(ExpensesView, { global: { plugins: [router] } })
@@ -111,6 +114,9 @@ describe('ExpensesView', () => {
     expect(paid.text()).toContain('CP-2026-0005 · Cash in hand')
     expect(paid.text()).toContain('Paid to Rahman Properties')
     expect(paid.find('[data-view-copy]').exists()).toBe(false)
+    // A direct expense prints its payment voucher; an owner loan bill has its bill copy.
+    expect(paid.get('[data-print]').attributes('href')).toBe('/print/1')
+    expect(bill.find('[data-print]').exists()).toBe(false)
   })
 
   it('keeps the filters in the URL and sends them', async () => {

@@ -7,6 +7,7 @@ import type {
   OwnerDesignation,
   PartyPassport,
   PartyType,
+  PaymentMethod,
 } from '@/types/accounts'
 
 /** Roles of the accounts screens (parties, cash): the accounts team only, not admins. */
@@ -204,4 +205,27 @@ export function passportPaymentBadge(p: PartyPassport): { text: string; cls: str
     default:
       return { text: 'Unpaid', cls: 'bg-slate-100 text-slate-700 ring-slate-300' }
   }
+}
+
+/** How money moved, in one line for a printed document: cash, bank (branch, account) or mobile. */
+export function paymentMethodText(entry: {
+  payment_method: PaymentMethod
+  payment_method_label: string
+  bank_name: string | null
+  bank_branch: string | null
+  bank_account_name: string | null
+  bank_account_number: string | null
+  mobile_provider_label: string | null
+  mobile_number: string | null
+}): string {
+  if (entry.payment_method === 'bank') {
+    const account = entry.bank_account_number
+      ? ` · ${entry.bank_account_name ?? ''} ${entry.bank_account_number}`.trimEnd()
+      : ''
+    return `${entry.payment_method_label}: ${entry.bank_name ?? ''}, ${entry.bank_branch ?? ''}${account}`
+  }
+  if (entry.payment_method === 'mobile_banking') {
+    return `${entry.payment_method_label}: ${entry.mobile_provider_label ?? ''}, ${entry.mobile_number ?? ''}`
+  }
+  return entry.payment_method_label
 }

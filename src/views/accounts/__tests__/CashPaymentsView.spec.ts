@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import CashPaymentsView from '../CashPaymentsView.vue'
+import { listCashPayments, type CashPaymentPage } from '@/api/accounts'
+import { useAuthStore } from '@/stores/auth'
+import { makeUser } from '@/test/helpers'
+
+vi.mock('@/api/accounts', () => ({
+  deleteCashPayment: vi.fn(),
+  fetchParty: vi.fn(),
+  listCashPayments: vi.fn(),
+}))
+
+const approved = {
+  id: 79,
+  payment_no: 'CP-2026-0079',
+  date: '2026-12-05',
+  payee_type: 'other',
+  payee_type_label: 'Other',
+  party: null,
+  agent: null,
+  payee_name: 'Desh Stationery',
+  payment_type: 'expense',
+  payment_type_label: 'Expense',
+  expense_category: 'stationery',
+  expense_category_label: 'Stationery & printing',
+  purpose: null,
+  bill_no: null,
+  amount: 2500,
+  payment_method: 'cash',
+  payment_method_label: 'Cash in hand',
+  bank_name: null,
+  bank_branch: null,
+  bank_account_name: null,
+  bank_account_number: null,
+  mobile_provider: null,
+  mobile_provider_label: null,
+  mobile_number: null,
+  note: null,
+  created_at: '2026-12-05T10:00:00.000000Z',
+  updated_at: '2026-12-05T10:00:00.000000Z',
+  status: 'approved',
+  status_label: 'Approved',
+  approved_at: '2026-12-05T12:00:00.000000Z',
+  returned_at: null,
+  return_reason: null,
+  can: { update: false, delete: false, approve: false, send_back: false },
+}
+
+const page = {
+  data: [
+    approved,
+    { ...approved, id: 80, payment_no: 'CP-2026-0080', status: 'pending', status_label: 'Pending' },
+  ],
+  links: { first: null, last: null, prev: null, next: null },
+  meta: {
+    current_page: 1,
+    last_page: 1,
+    per_page: 20,
+    total: 1,
+    from: 1,
+    to: 1,
+    totals: { count: 1, amount: 2500, cash: 2500, bank: 0, mobile_banking: 0 },
+    pending: { count: 0, amount: 0 },
+  },
+} as unknown as CashPaymentPage
+
+let wrapper: VueWrapper
+
+afterEach(() => {
+  wrapper?.unmount()
+  vi.clearAllMocks()
+})
+
+describe('CashPaymentsView', () => {
+  it('has a Print link under each approved payment number, opening its voucher in a new tab', async () => {
+    vi.mocked(listCashPayments).mockResolvedValue(page)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useAuthStore().user = makeUser({ role: 'accounts_head' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: CashPaymentsView },
+        { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
+        {
+          path: '/print/:id',
+          name: 'accounts-cash-payment-print',
+          component: { template: '<div />' },
+        },
+      ],
+    })
+    await router.push('/')
+    wrapper = mount(
+      { template: '<RouterView />' },
+      {
+        global: {
+          plugins: [pinia, router],
+          stubs: { CashPaymentFormDialog: true, ConfirmDialog: true, ReturnReasonDialog: true },
+        },
+      },
+    )
+    await flushPromises()
+
+    const link = wrapper.get('[data-payment="79"] [data-print]')
+    expect(link.text()).toContain('Print')
+    expect(link.attributes('href')).toBe('/print/79')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(wrapper.find('[data-payment="80"] [data-print]').exists()).toBe(false)
+    expect(wrapper.get('[data-payment="80"] [data-print-locked]').text()).toBe(
+      'Print after approval',
+    )
+  })
+})

@@ -92,8 +92,8 @@ describe('CashReceiptPrintView', () => {
     await mountView(receipt())
 
     expect(fetchCashReceipt).toHaveBeenCalledWith(49)
-    const page = wrapper.get('[data-receipt-print]')
-    expect(page.get('[data-receipt-no]').text()).toBe('CR-2026-0049')
+    const page = wrapper.get('[data-print-document]')
+    expect(page.get('[data-number]').text()).toBe('CR-2026-0049')
     expect(page.text()).toContain('05-12-2026')
     expect(page.get('[data-party]').text()).toContain('Dhaka Sunrise Overseas')
     expect(page.get('[data-party]').text()).toContain('PT-0060')
@@ -117,10 +117,21 @@ describe('CashReceiptPrintView', () => {
     expect(wrapper.find('[data-not-final]').exists()).toBe(false)
   })
 
-  it('marks a receipt not approved yet as not final', async () => {
+  it('does not print a receipt until it is approved', async () => {
     await mountView(receipt({ status: 'pending', approved_by: null, approved_at: null }))
 
-    expect(wrapper.get('[data-not-final]').text()).toContain('Waiting approval')
+    const blocked = wrapper.get('[data-blocked]').text()
+    expect(blocked).toContain('Only approved entries can be printed.')
+    expect(blocked).toContain('CR-2026-0049 is waiting for approval')
+    expect(wrapper.find('[data-print-document]').exists()).toBe(false)
+    expect(wrapper.find('[data-print]').exists()).toBe(false)
+  })
+
+  it('does not print a returned receipt either', async () => {
+    await mountView(receipt({ status: 'rejected', approved_by: null, approved_at: null }))
+
+    expect(wrapper.get('[data-blocked]').text()).toContain('was returned for correction')
+    expect(wrapper.find('[data-print-document]').exists()).toBe(false)
   })
 
   it('prints with the browser', async () => {

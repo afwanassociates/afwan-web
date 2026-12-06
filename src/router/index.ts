@@ -356,6 +356,28 @@ const router = createRouter({
           },
         },
         {
+          // One payment's print view (payment voucher), without the staff menu.
+          path: 'cash-payments/:id(\\d+)/print',
+          name: 'accounts-cash-payment-print',
+          component: () => import('@/views/accounts/CashPaymentPrintView.vue'),
+          meta: {
+            layout: 'print',
+            permission: 'accounts.cash',
+            title: staffTitle('Payment voucher'),
+          },
+        },
+        {
+          // One deposit or withdrawal's print view (voucher), without the staff menu.
+          path: 'cash-transfers/:id(\\d+)/print',
+          name: 'accounts-cash-transfer-print',
+          component: () => import('@/views/accounts/CashTransferPrintView.vue'),
+          meta: {
+            layout: 'print',
+            permission: 'accounts.cash',
+            title: staffTitle('Deposit / withdrawal voucher'),
+          },
+        },
+        {
           // The page sets its own title from the party.
           path: 'parties/:id(\\d+)',
           name: 'accounts-party-ledger',

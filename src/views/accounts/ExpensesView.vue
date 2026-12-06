@@ -4,6 +4,8 @@ import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ListPager from '@/components/accounts/ListPager.vue'
+import PrintLink from '@/components/accounts/PrintLink.vue'
+import SearchFilterPanel from '@/components/accounts/SearchFilterPanel.vue'
 import { downloadExpensesCsv, listExpenses } from '@/api/accounts'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
@@ -55,9 +57,12 @@ const filters = computed<Filters>(() => {
     page: Number.isInteger(page) && page > 1 ? page : 1,
   }
 })
-const hasFilters = computed(() =>
-  Object.entries(filters.value).some(([key, value]) => key !== 'page' && Boolean(value)),
+/** How many filters are in use (the Search filter button shows it). */
+const filterCount = computed(
+  () =>
+    Object.entries(filters.value).filter(([key, value]) => key !== 'page' && Boolean(value)).length,
 )
+const hasFilters = computed(() => filterCount.value > 0)
 
 function queryWith(changes: Partial<Filters>): LocationQuery {
   const next = { ...filters.value, page: 1, ...changes }
@@ -262,59 +267,52 @@ const inputClass =
     </div>
 
     <div class="glass-card mt-4 p-4 sm:p-6">
-      <div
-        role="search"
-        class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]"
-      >
-        <div>
-          <label :for="ids.search" class="block text-sm font-medium text-slate-700">Search</label>
-          <input
-            :id="ids.search"
-            v-model="search"
-            type="search"
-            autocomplete="off"
-            placeholder="Description, bill no., paid to, CP no."
-            :class="inputClass"
-            data-search
-            @input="debounced.run()"
-          />
+      <SearchFilterPanel :count="filterCount" @clear="clearFilters">
+        <div
+          class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]"
+        >
+          <div>
+            <label :for="ids.search" class="block text-sm font-medium text-slate-700">Search</label>
+            <input
+              :id="ids.search"
+              v-model="search"
+              type="search"
+              autocomplete="off"
+              placeholder="Description, bill no., paid to, CP no."
+              :class="inputClass"
+              data-search
+              @input="debounced.run()"
+            />
+          </div>
+          <div>
+            <label :for="ids.from" class="block text-sm font-medium text-slate-700">From</label>
+            <input :id="ids.from" v-model.lazy="from" type="date" :class="inputClass" data-from />
+          </div>
+          <div>
+            <label :for="ids.to" class="block text-sm font-medium text-slate-700">To</label>
+            <input :id="ids.to" v-model.lazy="to" type="date" :class="inputClass" data-to />
+          </div>
+          <div>
+            <label :for="ids.category" class="block text-sm font-medium text-slate-700">
+              Category
+            </label>
+            <select :id="ids.category" v-model="category" :class="inputClass" data-category-filter>
+              <option value="">All</option>
+              <option v-for="c in EXPENSE_CATEGORIES" :key="c.value" :value="c.value">
+                {{ c.label }}
+              </option>
+            </select>
+          </div>
+          <div>
+            <label :for="ids.source" class="block text-sm font-medium text-slate-700">Source</label>
+            <select :id="ids.source" v-model="source" :class="inputClass" data-source-filter>
+              <option value="">All</option>
+              <option value="direct">Paid directly</option>
+              <option value="owner_loan">Owner loan bills</option>
+            </select>
+          </div>
         </div>
-        <div>
-          <label :for="ids.from" class="block text-sm font-medium text-slate-700">From</label>
-          <input :id="ids.from" v-model.lazy="from" type="date" :class="inputClass" data-from />
-        </div>
-        <div>
-          <label :for="ids.to" class="block text-sm font-medium text-slate-700">To</label>
-          <input :id="ids.to" v-model.lazy="to" type="date" :class="inputClass" data-to />
-        </div>
-        <div>
-          <label :for="ids.category" class="block text-sm font-medium text-slate-700">
-            Category
-          </label>
-          <select :id="ids.category" v-model="category" :class="inputClass" data-category-filter>
-            <option value="">All</option>
-            <option v-for="c in EXPENSE_CATEGORIES" :key="c.value" :value="c.value">
-              {{ c.label }}
-            </option>
-          </select>
-        </div>
-        <div>
-          <label :for="ids.source" class="block text-sm font-medium text-slate-700">Source</label>
-          <select :id="ids.source" v-model="source" :class="inputClass" data-source-filter>
-            <option value="">All</option>
-            <option value="direct">Paid directly</option>
-            <option value="owner_loan">Owner loan bills</option>
-          </select>
-        </div>
-      </div>
-      <button
-        v-if="hasFilters"
-        type="button"
-        class="mt-3 text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-        @click="clearFilters"
-      >
-        Clear filters
-      </button>
+      </SearchFilterPanel>
 
       <div class="mt-6 border-t border-stroke pt-2" :aria-busy="isLoading">
         <div v-if="loadError" role="alert" class="space-y-3 py-10 text-center" data-error>
@@ -379,6 +377,12 @@ const inputClass =
                       {{ e.source === 'direct' ? `${e.reference} · ` : ''
                       }}{{ e.payment_method_label }}
                     </span>
+                    <!-- A direct expense is a cash payment: its voucher (expenses are approved) -->
+                    <PrintLink
+                      v-if="e.source === 'direct'"
+                      :to="{ name: 'accounts-cash-payment-print', params: { id: e.id } }"
+                      :label="e.reference"
+                    />
                   </td>
                   <td :class="[TABLE_TD, 'text-right font-semibold tabular-nums']">
                     {{ formatMoney(e.amount) }}

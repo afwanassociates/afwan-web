@@ -124,12 +124,16 @@ describe('PaymentReportView receipts', () => {
     expect(shown()).toHaveLength(5)
   })
 
-  it('links each receipt to its print view, in a new tab', async () => {
+  it('links each approved receipt to its print view, in a new tab; others wait', async () => {
     await mountView(receipts(4))
 
-    const link = wrapper.get('[data-receipt="CR-2026-0004"] [data-print-receipt]')
-    expect(link.attributes('href')).toBe('/print/4')
+    const link = wrapper.get('[data-receipt="CR-2026-0002"] [data-print-receipt]')
+    expect(link.attributes('href')).toBe('/print/2')
     expect(link.attributes('target')).toBe('_blank')
+    // CR-2026-0004 waits for approval: no print yet.
+    const waiting = wrapper.get('[data-receipt="CR-2026-0004"]')
+    expect(waiting.find('[data-print-receipt]').exists()).toBe(false)
+    expect(waiting.get('[data-print-locked]').text()).toBe('Print after approval')
   })
 
   it('shows every receipt and no button when there are 5 or fewer', async () => {

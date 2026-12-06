@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PrintLink from '@/components/accounts/PrintLink.vue'
 import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
@@ -8,6 +9,8 @@ import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import CashTransferFormDialog from '@/components/accounts/CashTransferFormDialog.vue'
 import ListPager from '@/components/accounts/ListPager.vue'
+import SearchFilterPanel from '@/components/accounts/SearchFilterPanel.vue'
+import RowMenu from '@/components/RowMenu.vue'
 import { deleteCashTransfer, listCashTransfers, type CashTransferPage } from '@/api/accounts'
 import { useApprovalActions } from '@/composables/useApprovalActions'
 import { useDebounce } from '@/composables/useDebounce'
@@ -62,9 +65,12 @@ const filters = computed<Filters>(() => {
     page: Number.isInteger(page) && page > 1 ? page : 1,
   }
 })
-const hasFilters = computed(() =>
-  Object.entries(filters.value).some(([key, value]) => key !== 'page' && Boolean(value)),
+/** How many filters are in use (the Search filter button shows it). */
+const filterCount = computed(
+  () =>
+    Object.entries(filters.value).filter(([key, value]) => key !== 'page' && Boolean(value)).length,
 )
+const hasFilters = computed(() => filterCount.value > 0)
 
 function queryWith(changes: Partial<Filters>): LocationQuery {
   const next = { ...filters.value, page: 1, ...changes }
@@ -211,8 +217,9 @@ async function confirmDelete() {
 
 const inputClass =
   'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
-const actionClass =
-  'rounded-md px-2 py-1.5 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 focus-visible:bg-primary-50'
+/** An action in a row's "⋯" menu. */
+const menuItemClass =
+  'block w-full px-4 py-2 text-left text-sm font-semibold hover:bg-slate-50 disabled:opacity-50'
 </script>
 
 <template>
@@ -269,55 +276,55 @@ const actionClass =
     <p v-if="list" class="mt-2 text-xs text-muted">Totals count approved entries only.</p>
 
     <section class="glass-card mt-4 p-4 sm:p-6" aria-label="Deposits and withdrawals">
-      <div role="search" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <div class="sm:col-span-2">
-          <label :for="ids.search" class="block text-sm font-medium text-slate-700">Search</label>
-          <input
-            :id="ids.search"
-            v-model="search"
-            type="search"
-            autocomplete="off"
-            placeholder="Transfer no, bank, branch, slip, cheque or depositor"
-            :class="inputClass"
-            data-search
-            @input="debounced.run()"
-          />
+      <SearchFilterPanel :count="filterCount" @clear="clearFilters">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div class="sm:col-span-2">
+            <label :for="ids.search" class="block text-sm font-medium text-slate-700">Search</label>
+            <input
+              :id="ids.search"
+              v-model="search"
+              type="search"
+              autocomplete="off"
+              placeholder="Transfer no, bank, branch, slip, cheque or depositor"
+              :class="inputClass"
+              data-search
+              @input="debounced.run()"
+            />
+          </div>
+          <div>
+            <label :for="ids.from" class="block text-sm font-medium text-slate-700">From</label>
+            <input :id="ids.from" v-model.lazy="from" type="date" :class="inputClass" data-from />
+          </div>
+          <div>
+            <label :for="ids.to" class="block text-sm font-medium text-slate-700">To</label>
+            <input :id="ids.to" v-model.lazy="to" type="date" :class="inputClass" data-to />
+          </div>
+          <div>
+            <label :for="ids.direction" class="block text-sm font-medium text-slate-700"
+              >Type</label
+            >
+            <select
+              :id="ids.direction"
+              v-model="direction"
+              :class="inputClass"
+              data-direction-filter
+            >
+              <option value="">All</option>
+              <option value="deposit">Deposit / cash in</option>
+              <option value="withdrawal">Withdrawal / cash out</option>
+            </select>
+          </div>
+          <div>
+            <label :for="ids.status" class="block text-sm font-medium text-slate-700">Status</label>
+            <select :id="ids.status" v-model="status" :class="inputClass" data-status-filter>
+              <option value="">All</option>
+              <option value="pending">Pending approval</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Returned</option>
+            </select>
+          </div>
         </div>
-        <div>
-          <label :for="ids.from" class="block text-sm font-medium text-slate-700">From</label>
-          <input :id="ids.from" v-model.lazy="from" type="date" :class="inputClass" data-from />
-        </div>
-        <div>
-          <label :for="ids.to" class="block text-sm font-medium text-slate-700">To</label>
-          <input :id="ids.to" v-model.lazy="to" type="date" :class="inputClass" data-to />
-        </div>
-        <div>
-          <label :for="ids.direction" class="block text-sm font-medium text-slate-700">Type</label>
-          <select :id="ids.direction" v-model="direction" :class="inputClass" data-direction-filter>
-            <option value="">All</option>
-            <option value="deposit">Deposit / cash in</option>
-            <option value="withdrawal">Withdrawal / cash out</option>
-          </select>
-        </div>
-        <div>
-          <label :for="ids.status" class="block text-sm font-medium text-slate-700">Status</label>
-          <select :id="ids.status" v-model="status" :class="inputClass" data-status-filter>
-            <option value="">All</option>
-            <option value="pending">Pending approval</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Returned</option>
-          </select>
-        </div>
-        <div v-if="hasFilters" class="flex items-end">
-          <button
-            type="button"
-            class="pb-3 text-sm font-semibold text-primary-700 underline-offset-4 hover:underline"
-            @click="clearFilters"
-          >
-            Clear filters
-          </button>
-        </div>
-      </div>
+      </SearchFilterPanel>
 
       <div class="mt-6 border-t border-stroke pt-2" :aria-busy="isLoading">
         <div v-if="loadError" role="alert" class="space-y-4 py-10 text-center" data-error>
@@ -360,8 +367,14 @@ const actionClass =
               </thead>
               <tbody class="divide-y divide-stroke">
                 <tr v-for="t in list.data" :key="t.id" class="align-top" :data-transfer="t.id">
-                  <td :class="[TABLE_TD, 'font-mono text-xs whitespace-nowrap']">
-                    {{ t.transfer_no }}
+                  <td :class="[TABLE_TD, 'whitespace-nowrap']">
+                    <span class="font-mono text-xs">{{ t.transfer_no }}</span>
+                    <!-- The voucher, in a new tab (approved only) -->
+                    <PrintLink
+                      :to="{ name: 'accounts-cash-transfer-print', params: { id: t.id } }"
+                      :label="t.transfer_no"
+                      :approved="t.status === 'approved'"
+                    />
                   </td>
                   <td :class="[TABLE_TD, 'whitespace-nowrap']">{{ toDisplayDate(t.date) }}</td>
                   <td :class="TABLE_TD">
@@ -424,44 +437,54 @@ const actionClass =
                     >
                   </td>
                   <td class="py-3">
-                    <div class="flex justify-end gap-1">
-                      <button
-                        v-if="t.can.approve"
-                        type="button"
-                        :class="[actionClass, 'text-green-800 hover:bg-green-50']"
-                        :disabled="actions.isBusy(approvalTarget(t))"
-                        data-approve
-                        @click="actions.approve(approvalTarget(t))"
+                    <!-- Approve, return, edit and delete: under the "⋯" menu -->
+                    <div class="flex justify-end">
+                      <RowMenu
+                        v-if="t.can.approve || t.can.send_back || t.can.update || t.can.delete"
+                        :label="`Actions for ${t.transfer_no}`"
                       >
-                        Approve<span class="sr-only"> {{ t.transfer_no }}</span>
-                      </button>
-                      <button
-                        v-if="t.can.send_back"
-                        type="button"
-                        :class="[actionClass, 'text-red-700 hover:bg-red-50']"
-                        data-return
-                        @click="actions.askReturn(approvalTarget(t))"
-                      >
-                        Return<span class="sr-only"> {{ t.transfer_no }}</span>
-                      </button>
-                      <button
-                        v-if="t.can.update"
-                        type="button"
-                        :class="[actionClass, 'text-primary-700']"
-                        data-edit
-                        @click="openEdit(t)"
-                      >
-                        Edit<span class="sr-only"> {{ t.transfer_no }}</span>
-                      </button>
-                      <button
-                        v-if="t.can.delete"
-                        type="button"
-                        :class="[actionClass, 'text-red-700 hover:bg-red-50']"
-                        data-delete
-                        @click="askDelete(t)"
-                      >
-                        Delete<span class="sr-only"> {{ t.transfer_no }}</span>
-                      </button>
+                        <button
+                          v-if="t.can.approve"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-green-800']"
+                          :disabled="actions.isBusy(approvalTarget(t))"
+                          data-approve
+                          @click="actions.approve(approvalTarget(t))"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          v-if="t.can.send_back"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-amber-800']"
+                          data-return
+                          @click="actions.askReturn(approvalTarget(t))"
+                        >
+                          Return
+                        </button>
+                        <button
+                          v-if="t.can.update"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-primary-800']"
+                          data-edit
+                          @click="openEdit(t)"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          v-if="t.can.delete"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-red-700']"
+                          data-delete
+                          @click="askDelete(t)"
+                        >
+                          Delete
+                        </button>
+                      </RowMenu>
                     </div>
                   </td>
                 </tr>

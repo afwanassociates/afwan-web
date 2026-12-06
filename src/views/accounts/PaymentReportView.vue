@@ -940,8 +940,15 @@ usePageHeading(() => HEADING)
                         <span class="font-semibold text-ink tabular-nums" data-receipt-amount>{{
                           formatMoney(r.amount)
                         }}</span>
+                        <span
+                          v-if="canPrintReceipts && r.status !== 'approved'"
+                          class="text-xs text-slate-400"
+                          title="Only approved entries can be printed"
+                          data-print-locked
+                          >Print after approval</span
+                        >
                         <RouterLink
-                          v-if="canPrintReceipts"
+                          v-else-if="canPrintReceipts"
                           :to="{ name: 'accounts-cash-receipt-print', params: { id: r.id } }"
                           target="_blank"
                           class="text-xs font-semibold text-primary-700 underline-offset-4 hover:underline"
