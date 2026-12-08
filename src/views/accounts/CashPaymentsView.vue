@@ -5,6 +5,8 @@ import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
+import EditRequestBadge from '@/components/accounts/EditRequestBadge.vue'
+import { useEditRequest } from '@/composables/useEditRequest'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import CashPaymentFormDialog from '@/components/accounts/CashPaymentFormDialog.vue'
 import ListPager from '@/components/accounts/ListPager.vue'
@@ -188,6 +190,8 @@ const pageLink = (page: number) => ({ query: queryWith({ ...filters.value, page 
 /* ---------- Approve / return (approvers) ---------- */
 
 const actions = useApprovalActions(load)
+/** Correcting an approved entry: request, then the edit the super admin allowed. */
+const editRequest = useEditRequest(load)
 const approvalTarget = (entry: { id: number; payment_no: string }) => ({
   type: 'cash-payments' as const,
   id: entry.id,
@@ -198,6 +202,8 @@ const approvalTarget = (entry: { id: number; payment_no: string }) => ({
 
 const formOpen = ref(false)
 const editing = ref<CashPayment | null>(null)
+/** Editing an approved entry the super admin allowed (saved as a draft for approval). */
+const correcting = ref(false)
 const presetParty = ref<Party | null>(null)
 
 function openCreate() {
@@ -207,8 +213,19 @@ function openCreate() {
 }
 
 function openEdit(payment: CashPayment) {
+  correcting.value = false
   editing.value = payment
   formOpen.value = true
+}
+
+function openCorrection(payment: CashPayment) {
+  editing.value = payment
+  correcting.value = true
+  formOpen.value = true
+}
+
+function onCorrected(payment: CashPayment) {
+  editRequest.submitted(approvalTarget(payment).label)
 }
 
 // From the ledger: ?new=1&party=<id> opens the form for that party, then drops the params.
@@ -519,12 +536,20 @@ const menuItemClass =
                     <span v-if="p.approved_by" class="block text-xs text-muted"
                       >by {{ p.approved_by }}</span
                     >
+                    <EditRequestBadge v-if="p.edit_request" :request="p.edit_request" />
                   </td>
                   <td class="py-3">
                     <!-- Approve, return, edit and delete: under the "⋯" menu -->
                     <div class="flex justify-end">
                       <RowMenu
-                        v-if="p.can.approve || p.can.send_back || p.can.update || p.can.delete"
+                        v-if="
+                          p.can.approve ||
+                          p.can.send_back ||
+                          p.can.update ||
+                          p.can.delete ||
+                          p.can.request_edit ||
+                          p.can.submit_edit
+                        "
                         :label="`Actions for ${p.payment_no}`"
                       >
                         <button
@@ -559,6 +584,33 @@ const menuItemClass =
                           Edit
                         </button>
                         <button
+                          v-if="p.can.submit_edit"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-primary-800']"
+                          data-correct
+                          @click="openCorrection(p)"
+                        >
+                          Edit (allowed)
+                        </button>
+                        <button
+                          v-if="p.can.request_edit"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-primary-800']"
+                          data-request-edit
+                          @click="
+                            editRequest.ask({
+                              ...approvalTarget(p),
+                              amount: p.amount,
+                              date: p.date,
+                              who: p.payee_name,
+                            })
+                          "
+                        >
+                          Request edit
+                        </button>
+                        <button
                           v-if="p.can.delete"
                           type="button"
                           role="menuitem"
@@ -582,6 +634,8 @@ const menuItemClass =
 
     <CashPaymentFormDialog
       v-model:open="formOpen"
+      :correction="correcting && !!editing"
+      @corrected="onCorrected"
       :payment="editing"
       :preset-party="presetParty"
       @saved="onSaved"
@@ -611,5 +665,42 @@ const menuItemClass =
         This cannot be undone.
       </p>
     </ConfirmDialog>
+
+    <ReturnReasonDialog
+      v-model:open="editRequest.open.value"
+      :title="`Request edit of ${editRequest.target.value?.label ?? ''}`"
+      :busy="editRequest.busy.value"
+      :error="editRequest.error.value"
+      placeholder="e.g. The amount should be 50,000, not 5,00,000"
+      missing-text="Write what is wrong and what it should be."
+      confirm-label="Send to super admin"
+      busy-label="Sending…"
+      @confirm="editRequest.confirm"
+    >
+      <dl
+        v-if="editRequest.target.value"
+        class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg border border-stroke bg-slate-50 px-3 py-2.5 text-sm"
+        data-request-edit-entry
+      >
+        <dt class="text-muted">Entry</dt>
+        <dd class="font-semibold">{{ editRequest.target.value.label }}</dd>
+        <template v-if="editRequest.target.value.date">
+          <dt class="text-muted">Date</dt>
+          <dd>{{ toDisplayDate(editRequest.target.value.date) }}</dd>
+        </template>
+        <template v-if="editRequest.target.value.who">
+          <dt class="text-muted">Paid to</dt>
+          <dd>{{ editRequest.target.value.who }}</dd>
+        </template>
+        <dt class="text-muted">Amount</dt>
+        <dd class="font-semibold tabular-nums" data-request-edit-amount>
+          ৳ {{ formatMoney(editRequest.target.value.amount ?? 0) }}
+        </dd>
+      </dl>
+      <p class="text-sm text-muted" data-request-edit-note>
+        This entry is approved and locked. The super admin must allow the edit; until your edit is
+        approved, the entry counts as it is.
+      </p>
+    </ReturnReasonDialog>
   </div>
 </template>

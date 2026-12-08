@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
+import EditRequestsPanel from '@/components/accounts/EditRequestsPanel.vue'
 import ListPager from '@/components/accounts/ListPager.vue'
 import { perPage } from '@/composables/usePerPage'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
@@ -57,12 +58,15 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '')
 /** The tab shown without ?status: approvers start on the queue, the team on what to fix. */
 const defaultStatus = computed(() => (isApprover.value ? 'pending' : 'rejected'))
 
+/** The tabs: the approval queue, and the edit requests of approved cash entries. */
+type Tab = 'pending' | 'rejected' | 'edit-requests' | 'edit-approval'
+const TAB_VALUES: Tab[] = ['pending', 'rejected', 'edit-requests', 'edit-approval']
+
 const filters = computed(() => {
   const type = text(route.query.type)
   const status = text(route.query.status)
   return {
-    status: (status === 'pending' || status === 'rejected' ? status : defaultStatus.value) as
-      'pending' | 'rejected',
+    status: (TAB_VALUES.includes(status as Tab) ? status : defaultStatus.value) as Tab,
     type: (TYPES.some((t) => t.value === type) ? type : '') as ApprovalType | '',
   }
 })
@@ -85,12 +89,23 @@ const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 let requestId = 0
 
+/** The edit request tabs load their own list (EditRequestsPanel). */
+const editStage = computed(() =>
+  filters.value.status === 'edit-requests'
+    ? 'requests'
+    : filters.value.status === 'edit-approval'
+      ? 'approval'
+      : null,
+)
+
 async function load() {
+  if (editStage.value) return
   const id = ++requestId
   isLoading.value = true
   loadError.value = null
   try {
-    const result = await fetchApprovals(filters.value.status, filters.value.type || undefined)
+    const status = filters.value.status as 'pending' | 'rejected'
+    const result = await fetchApprovals(status, filters.value.type || undefined)
     if (id === requestId) items.value = result
   } catch (error) {
     if (id === requestId && errorStatus(error) !== 401)
@@ -146,8 +161,8 @@ function openLink(item: ApprovalItem) {
     : { name: PAGES[item.type], query: { q: item.reference } }
 }
 
-const tabs = computed(() =>
-  isApprover.value
+const tabs = computed(() => [
+  ...(isApprover.value
     ? ([
         { status: 'pending', label: 'Waiting for approval' },
         { status: 'rejected', label: 'Returned' },
@@ -155,8 +170,11 @@ const tabs = computed(() =>
     : ([
         { status: 'rejected', label: 'Returned to me' },
         { status: 'pending', label: 'Waiting for approval' },
-      ] as const),
-)
+      ] as const)),
+  // Correcting approved cash entries: a separate step, decided by the super admin.
+  { status: 'edit-requests', label: 'Edit requests' } as const,
+  { status: 'edit-approval', label: 'Edit approval' } as const,
+])
 
 const pageTitle = computed(() => (isApprover.value ? 'Approvals' : 'My entries'))
 watch(pageTitle, (title) => (document.title = staffTitle(title)), { immediate: true })
@@ -179,7 +197,7 @@ const actionClass =
     <h1 class="sr-only">{{ pageTitle }}</h1>
 
     <div class="flex flex-wrap items-end justify-between gap-4">
-      <div role="tablist" aria-label="Approval status" class="flex gap-2">
+      <div role="tablist" aria-label="Approval status" class="flex flex-wrap gap-2">
         <RouterLink
           v-for="tab in tabs"
           :key="tab.status"
@@ -197,7 +215,7 @@ const actionClass =
           {{ tab.label }}
         </RouterLink>
       </div>
-      <div class="w-full sm:w-56">
+      <div v-if="!editStage" class="w-full sm:w-56">
         <label :for="typeId" class="block text-sm font-medium text-slate-700">Type</label>
         <select :id="typeId" v-model="type" :class="inputClass" data-type-filter>
           <option value="">All entries</option>
@@ -206,7 +224,9 @@ const actionClass =
       </div>
     </div>
 
-    <section class="glass-card mt-4 p-4 sm:p-6" aria-label="Entries" :aria-busy="isLoading">
+    <EditRequestsPanel v-if="editStage" :stage="editStage" :can-open-entries="canOpenEntries" />
+
+    <section v-else class="glass-card mt-4 p-4 sm:p-6" aria-label="Entries" :aria-busy="isLoading">
       <div v-if="loadError" role="alert" class="space-y-4 py-10 text-center" data-error>
         <p class="text-red-700">{{ loadError }}</p>
         <button type="button" class="btn btn-primary text-sm" @click="load">Try again</button>

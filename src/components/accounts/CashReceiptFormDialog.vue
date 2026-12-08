@@ -8,6 +8,7 @@ import {
   getOwnerLoans,
   searchParties,
   updateCashReceipt,
+  submitEntryEdit,
 } from '@/api/accounts'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
 import ReceiptPassportPicker, {
@@ -49,10 +50,16 @@ type Payer = Pick<Party, 'id' | 'code' | 'type' | 'name' | 'mobile' | 'address'>
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   receipt: CashReceipt | null
+  /** Correct an approved receipt (an edit the super admin allowed). */
+  correction?: boolean
   presetParty?: Payer | null
   presetLoanId?: number | null
 }>()
-const emit = defineEmits<{ saved: [receipt: CashReceipt, created: boolean] }>()
+const emit = defineEmits<{
+  saved: [receipt: CashReceipt, created: boolean]
+  /** A correction of an approved receipt, saved for the super admin's approval. */
+  corrected: [receipt: CashReceipt]
+}>()
 
 const id = useId()
 
@@ -125,7 +132,11 @@ const countryOptions = computed(() => {
 
 const isEdit = computed(() => props.receipt !== null)
 const title = computed(() =>
-  isEdit.value ? `Edit receipt ${props.receipt!.receipt_no}` : 'Cash receive',
+  props.correction
+    ? `Correct receipt ${props.receipt!.receipt_no}`
+    : isEdit.value
+      ? `Edit receipt ${props.receipt!.receipt_no}`
+      : 'Cash receive',
 )
 
 watch(open, (isOpen) => {
@@ -342,6 +353,12 @@ async function save() {
   const sentCompanies = payload.companies.map((c) => c.company_id)
   isSaving.value = true
   try {
+    if (props.correction && props.receipt) {
+      await submitEntryEdit('cash-receipts', props.receipt.id, payload)
+      emit('corrected', props.receipt)
+      open.value = false
+      return
+    }
     const saved = props.receipt
       ? await updateCashReceipt(props.receipt.id, payload)
       : await createCashReceipt(payload)
@@ -361,6 +378,7 @@ async function save() {
       errors.value = rest
       companyErrors.value = byCompany
       if (Object.keys(all).length === 0) banner.value = errorMessage(error)
+      else if (all.status) banner.value = all.status
     } else if (errorStatus(error) === 403) {
       banner.value = 'You do not have permission to record receipts.'
     } else if (errorStatus(error) !== 401) {
@@ -388,6 +406,14 @@ const segment = (active: boolean) =>
       class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-800"
     >
       {{ banner }}
+    </p>
+    <p
+      v-if="correction"
+      class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+      data-correction-note
+    >
+      The super admin allowed this edit. The approved receipt stays as it is in the books until the
+      super admin approves your changes.
     </p>
     <form class="space-y-4" novalidate @submit.prevent="save">
       <fieldset data-field="party_type">
@@ -764,9 +790,11 @@ const segment = (active: boolean) =>
               ? 'Saving…'
               : generalWarning
                 ? 'Save without passports'
-                : isEdit
-                  ? 'Save changes'
-                  : 'Save receipt'
+                : correction
+                  ? 'Send edit for approval'
+                  : isEdit
+                    ? 'Save changes'
+                    : 'Save receipt'
           }}
         </button>
       </div>

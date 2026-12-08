@@ -3,7 +3,9 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import CashReceiptsView from '../CashReceiptsView.vue'
-import { listCashReceipts, type CashReceiptPage } from '@/api/accounts'
+import { listCashReceipts, requestEdit, type CashReceiptPage } from '@/api/accounts'
+import CashReceiptFormDialog from '@/components/accounts/CashReceiptFormDialog.vue'
+import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { makeUser } from '@/test/helpers'
 import type { CashReceipt } from '@/types/accounts'
@@ -12,6 +14,8 @@ vi.mock('@/api/accounts', () => ({
   deleteCashReceipt: vi.fn(),
   fetchParty: vi.fn(),
   listCashReceipts: vi.fn(),
+  requestEdit: vi.fn(),
+  fetchApprovalSummary: vi.fn(async () => ({ pending: 0, returned_mine: 0, is_approver: true })),
 }))
 
 const receipt = {
@@ -81,8 +85,8 @@ let wrapper: VueWrapper
 const filtersShown = (w: VueWrapper) =>
   (w.get('[data-filters]').element as HTMLElement).style.display !== 'none'
 
-async function mountView(path = '/') {
-  vi.mocked(listCashReceipts).mockResolvedValue(page)
+async function mountView(path = '/', list: CashReceiptPage = page, stubDialogs = true) {
+  vi.mocked(listCashReceipts).mockResolvedValue(list)
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().user = makeUser({ role: 'accounts_head' })
@@ -104,7 +108,11 @@ async function mountView(path = '/') {
     {
       global: {
         plugins: [pinia, router],
-        stubs: { CashReceiptFormDialog: true, ConfirmDialog: true, ReturnReasonDialog: true },
+        stubs: {
+          CashReceiptFormDialog: true,
+          ConfirmDialog: true,
+          ...(stubDialogs ? { ReturnReasonDialog: true } : {}),
+        },
       },
     },
   )
@@ -160,5 +168,86 @@ describe('CashReceiptsView', () => {
 
     expect(filtersShown(wrapper)).toBe(true)
     expect(wrapper.get('[data-filters-count]').text()).toBe('2')
+  })
+
+  describe('correcting an approved receipt', () => {
+    const openMenu = async (id: number) => {
+      await wrapper.get(`[data-receipt="${id}"] [data-row-menu]`).trigger('click')
+      return [
+        ...document.querySelectorAll('[data-row-menu-items] [role="menuitem"]'),
+      ] as HTMLElement[]
+    }
+    const withRows = (...rows: CashReceipt[]) => ({ ...page, data: rows }) as CashReceiptPage
+
+    it('asks the super admin to allow an edit, with a reason', async () => {
+      const approved = {
+        ...receipt,
+        can: { ...receipt.can, request_edit: true },
+        edit_request: null,
+      }
+      vi.mocked(requestEdit).mockResolvedValue({} as never)
+      await mountView('/', withRows(approved as CashReceipt))
+
+      const items = await openMenu(49)
+      expect(items.map((b) => b.textContent?.trim())).toEqual(['Request edit'])
+      items[0]!.click()
+      await flushPromises()
+
+      const dialog = wrapper
+        .findAllComponents(ReturnReasonDialog)
+        .find((d) => String(d.props('title')).startsWith('Request edit'))!
+      expect(dialog.props('title')).toBe('Request edit of Receipt CR-2026-0049')
+      expect(dialog.props('open')).toBe(true)
+      dialog.vm.$emit('confirm', 'The amount is 5,000')
+      await flushPromises()
+      expect(requestEdit).toHaveBeenCalledWith('cash-receipts', 49, 'The amount is 5,000')
+      expect(listCashReceipts).toHaveBeenCalledTimes(2)
+    })
+
+    it('shows which entry and amount the request is for', async () => {
+      const approved = {
+        ...receipt,
+        can: { ...receipt.can, request_edit: true },
+        edit_request: null,
+      }
+      await mountView('/', withRows(approved as CashReceipt), false)
+
+      const items = await openMenu(49)
+      items[0]!.click()
+      await flushPromises()
+      const box = wrapper.get('[data-request-edit-entry]').text()
+      expect(box).toContain('Receipt CR-2026-0049')
+      expect(box).toContain('05-12-2026')
+      expect(box).toContain('Dhaka Sunrise Overseas')
+      expect(wrapper.get('[data-request-edit-amount]').text()).toBe('৳ 50,000.00')
+    })
+
+    it('shows the open request, and opens the allowed edit as a correction', async () => {
+      const allowed = {
+        ...receipt,
+        can: { ...receipt.can, submit_edit: true },
+        edit_request: {
+          id: 7,
+          status: 'granted',
+          status_label: 'Edit allowed',
+          reason: 'The amount is 5,000',
+          return_reason: 'Check the date',
+        },
+      }
+      await mountView('/', withRows(allowed as CashReceipt))
+
+      const badge = wrapper.get('[data-receipt="49"] [data-edit-request="granted"]')
+      expect(badge.text()).toContain('Edit allowed')
+      expect(badge.text()).toContain('Sent back: “Check the date”')
+
+      const items = await openMenu(49)
+      expect(items.map((b) => b.textContent?.trim())).toEqual(['Edit (allowed)'])
+      items[0]!.click()
+      await flushPromises()
+      const form = wrapper.getComponent(CashReceiptFormDialog)
+      expect(form.props('open')).toBe(true)
+      expect(form.props('correction')).toBe(true)
+      expect(form.props('receipt')).toMatchObject({ id: 49 })
+    })
   })
 })

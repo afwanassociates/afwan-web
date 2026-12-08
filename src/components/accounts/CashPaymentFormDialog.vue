@@ -2,7 +2,12 @@
 import { computed, inject, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
-import { createCashPayment, searchParties, updateCashPayment } from '@/api/accounts'
+import {
+  createCashPayment,
+  searchParties,
+  submitEntryEdit,
+  updateCashPayment,
+} from '@/api/accounts'
 import { searchAgents } from '@/api/agents'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
 import {
@@ -43,13 +48,19 @@ type Payee = Pick<Party, 'id' | 'code' | 'type' | 'name' | 'mobile' | 'address'>
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   payment: CashPayment | null
+  /** Correct an approved payment (an edit the super admin allowed). */
+  correction?: boolean
   presetParty?: Payee | null
   /** Start on this payee type (e.g. "owner" from the Owner loans page). */
   presetPayeeType?: PayeeType
   /** The recruitment agent to pay (from the agent ledger). */
   presetAgent?: AgentSummary | null
 }>()
-const emit = defineEmits<{ saved: [payment: CashPayment, created: boolean] }>()
+const emit = defineEmits<{
+  saved: [payment: CashPayment, created: boolean]
+  /** A correction of an approved payment, saved for the super admin's approval. */
+  corrected: [payment: CashPayment]
+}>()
 
 const cash = inject(CASH_CONTEXT, null)
 const id = useId()
@@ -106,7 +117,11 @@ const isSaving = ref(false)
 
 const isEdit = computed(() => props.payment !== null)
 const title = computed(() =>
-  isEdit.value ? `Edit payment ${props.payment!.payment_no}` : 'Cash payment',
+  props.correction
+    ? `Correct payment ${props.payment!.payment_no}`
+    : isEdit.value
+      ? `Edit payment ${props.payment!.payment_no}`
+      : 'Cash payment',
 )
 const types = computed(() => TYPES[payeeType.value])
 
@@ -211,6 +226,12 @@ async function save() {
   }
   isSaving.value = true
   try {
+    if (props.correction && props.payment) {
+      await submitEntryEdit('cash-payments', props.payment.id, payload)
+      emit('corrected', props.payment)
+      open.value = false
+      return
+    }
     const saved = props.payment
       ? await updateCashPayment(props.payment.id, payload)
       : await createCashPayment(payload)
@@ -220,6 +241,7 @@ async function save() {
     if (errorStatus(error) === 422) {
       errors.value = fieldErrors(error)
       if (Object.keys(errors.value).length === 0) banner.value = errorMessage(error)
+      else if (errors.value.status) banner.value = errors.value.status
     } else if (errorStatus(error) === 403) {
       banner.value = 'You do not have permission to record payments.'
     } else if (errorStatus(error) !== 401) {
@@ -247,6 +269,14 @@ const segment = (active: boolean) =>
       class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-800"
     >
       {{ banner }}
+    </p>
+    <p
+      v-if="correction"
+      class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+      data-correction-note
+    >
+      The super admin allowed this edit. The approved payment stays as it is in the books until the
+      super admin approves your changes.
     </p>
     <form class="space-y-4" novalidate @submit.prevent="save">
       <fieldset data-field="payee_type">
@@ -566,7 +596,15 @@ const segment = (active: boolean) =>
           Cancel
         </button>
         <button type="submit" class="btn btn-primary" :disabled="isSaving" data-action="save">
-          {{ isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Save payment' }}
+          {{
+            isSaving
+              ? 'Saving…'
+              : correction
+                ? 'Send edit for approval'
+                : isEdit
+                  ? 'Save changes'
+                  : 'Save payment'
+          }}
         </button>
       </div>
     </form>

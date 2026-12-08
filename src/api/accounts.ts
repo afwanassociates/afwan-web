@@ -2,6 +2,9 @@ import api from '@/lib/api'
 import type { Paginated } from '@/types/auth'
 import { downloadCsv } from '@/api/reports'
 import type {
+  EditableType,
+  EditRequestItem,
+  EditRequestStage,
   ApprovalItem,
   Expense,
   ExpenseFilters,
@@ -356,6 +359,15 @@ export interface ApprovalSummary {
   /** One's own entries returned for correction. */
   returned_mine: number
   is_approver: boolean
+  /** Edit requests waiting for the super admin's yes. */
+  edit_requested?: number
+  /** Edits allowed, not saved yet. */
+  edit_allowed?: number
+  /** Edited entries waiting for the super admin's approval. */
+  edit_submitted?: number
+  /** What waits for this user: to decide (super admin) or to edit (the team). */
+  edit_todo?: number
+  is_super_admin?: boolean
 }
 
 /** Counts for the menu badge. */
@@ -372,6 +384,53 @@ export async function approveEntry(type: ApprovalType, id: number): Promise<void
 /** Back to the preparer with a reason. An approved entry: admins only. */
 export async function returnEntry(type: ApprovalType, id: number, reason: string): Promise<void> {
   await api.post(`${BASE}/approvals/${type}/${id}/return`, { reason })
+}
+
+/* ---------- Edit requests (correcting an approved cash entry) ---------- */
+
+/** Ask the super admin to allow an edit of an approved receipt, payment or transfer. */
+export async function requestEdit(
+  type: EditableType,
+  id: number,
+  reason: string,
+): Promise<EditRequestItem> {
+  const { data } = await api.post<{ data: EditRequestItem }>(`${BASE}/edit-requests`, {
+    type,
+    id,
+    reason,
+  })
+  return data.data
+}
+
+/** Open requests: waiting for a yes or allowed (requests), or edited, waiting approval. */
+export async function fetchEditRequests(stage: EditRequestStage): Promise<EditRequestItem[]> {
+  const { data } = await api.get<{ data: EditRequestItem[] }>(`${BASE}/edit-requests`, {
+    params: { stage },
+  })
+  return data.data
+}
+
+/** The super admin's decisions. */
+export async function decideEditRequest(
+  id: number,
+  action: 'grant' | 'approve' | 'decline' | 'return',
+  reason?: string,
+): Promise<EditRequestItem> {
+  const { data } = await api.post<{ data: EditRequestItem }>(
+    `${BASE}/edit-requests/${id}/${action}`,
+    reason === undefined ? {} : { reason },
+  )
+  return data.data
+}
+
+/** Save the corrected entry (the same data as its edit form) for the super admin's approval. */
+export async function submitEntryEdit(
+  type: EditableType,
+  id: number,
+  payload: CashReceiptPayload | CashPaymentPayload | CashTransferPayload,
+): Promise<EditRequestItem> {
+  const { data } = await api.put<{ data: EditRequestItem }>(`${BASE}/${type}/${id}/edit`, payload)
+  return data.data
 }
 
 /* ---------- Owner loans ---------- */

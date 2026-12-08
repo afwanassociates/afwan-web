@@ -11,10 +11,70 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
 
 /** What the current user may do with an entry (decided by the API). */
 export interface EntryPermissions {
+  /** An approved cash entry: ask the super admin to allow an edit. */
+  request_edit?: boolean
+  /** The super admin allowed an edit: save the corrected entry for approval. */
+  submit_edit?: boolean
   update: boolean
   delete: boolean
   approve: boolean
   send_back: boolean
+}
+
+/* ---------- Edit requests (correcting an approved cash entry) ---------- */
+
+/**
+ * Requested (waits for the super admin) → granted (the team may edit) → submitted (the edit
+ * waits for the super admin's approval) → approved (it replaced the entry); or declined.
+ */
+export type EditRequestStatus = 'requested' | 'granted' | 'submitted' | 'approved' | 'declined'
+
+/** The open edit request of a cash receipt, payment or transfer. */
+export interface EntryEditRequestSummary {
+  id: number
+  status: EditRequestStatus
+  status_label: string
+  reason: string
+  /** Why the super admin sent the edit back to be fixed. */
+  return_reason: string | null
+}
+
+/** The entries that may be corrected after approval. */
+export type EditableType = 'cash-receipts' | 'cash-payments' | 'cash-transfers'
+
+/** The Approvals page tabs of edit requests. */
+export type EditRequestStage = 'requests' | 'approval'
+
+/** One row of the edit request tabs. */
+export interface EditRequestItem {
+  id: number
+  status: EditRequestStatus
+  status_label: string
+  reason: string
+  requested_by: string | null
+  requested_at: string | null
+  granted_by: string | null
+  granted_at: string | null
+  submitted_by: string | null
+  submitted_at: string | null
+  return_reason: string | null
+  decline_reason: string | null
+  entry: {
+    type: EditableType
+    id: number
+    kind: string
+    reference: string | null
+    title: string
+    detail: string
+    party_id: number | null
+    direction: 'in' | 'out' | null
+    date: string
+    amount: number
+    note: string | null
+  }
+  /** What the edit changes, field by field. */
+  changes: { field: string; from: string; to: string }[]
+  can: { grant: boolean; decline: boolean; approve: boolean; send_back: boolean; edit: boolean }
 }
 
 /** The approval part of a cash receipt, payment, transfer or hand-entered ledger line. */
@@ -28,6 +88,8 @@ export interface ApprovalFields {
   returned_by?: string | null
   returned_at: string | null
   return_reason: string | null
+  /** A cash entry's open edit request (none on ledger lines). */
+  edit_request?: EntryEditRequestSummary | null
   can: EntryPermissions
 }
 

@@ -178,6 +178,8 @@ describe('ApprovalsView', () => {
     expect(wrapper.findAll('[data-tab]').map((t) => t.text())).toEqual([
       'Returned to me',
       'Waiting for approval',
+      'Edit requests',
+      'Edit approval',
     ])
 
     await wrapper.find('[data-tab="pending"]').trigger('click')

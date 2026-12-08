@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
-import { createCashTransfer, updateCashTransfer } from '@/api/accounts'
+import { createCashTransfer, submitEntryEdit, updateCashTransfer } from '@/api/accounts'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
 import {
   CASH_CONTEXT,
@@ -31,8 +31,16 @@ import type {
  * hand. `transfer` null records a new one.
  */
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ transfer: CashTransfer | null }>()
-const emit = defineEmits<{ saved: [transfer: CashTransfer, created: boolean] }>()
+const props = defineProps<{
+  transfer: CashTransfer | null
+  /** Correct an approved transfer (an edit the super admin allowed). */
+  correction?: boolean
+}>()
+const emit = defineEmits<{
+  saved: [transfer: CashTransfer, created: boolean]
+  /** A correction of an approved transfer, saved for the super admin's approval. */
+  corrected: [transfer: CashTransfer]
+}>()
 
 const cash = inject(CASH_CONTEXT, null)
 const id = useId()
@@ -144,6 +152,12 @@ async function save() {
   }
   isSaving.value = true
   try {
+    if (props.correction && props.transfer) {
+      await submitEntryEdit('cash-transfers', props.transfer.id, payload)
+      emit('corrected', props.transfer)
+      open.value = false
+      return
+    }
     const saved = props.transfer
       ? await updateCashTransfer(props.transfer.id, payload)
       : await createCashTransfer(payload)
@@ -153,6 +167,7 @@ async function save() {
     if (errorStatus(error) === 422) {
       errors.value = fieldErrors(error)
       if (Object.keys(errors.value).length === 0) banner.value = errorMessage(error)
+      else if (errors.value.status) banner.value = errors.value.status
     } else if (errorStatus(error) !== 401) {
       banner.value = errorMessage(error, 'Could not save the transfer. Please try again.')
     }
@@ -173,7 +188,13 @@ const segment = (active: boolean) =>
 <template>
   <BaseDialog
     v-model:open="open"
-    :title="isEdit ? `Edit ${transfer!.transfer_no}` : 'Deposit / withdrawal'"
+    :title="
+      correction
+        ? `Correct ${transfer!.transfer_no}`
+        : isEdit
+          ? `Edit ${transfer!.transfer_no}`
+          : 'Deposit / withdrawal'
+    "
     :busy="isSaving"
   >
     <p
@@ -182,6 +203,14 @@ const segment = (active: boolean) =>
       class="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-800"
     >
       {{ banner }}
+    </p>
+    <p
+      v-if="correction"
+      class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900"
+      data-correction-note
+    >
+      The super admin allowed this edit. The approved transfer stays as it is in the books until the
+      super admin approves your changes.
     </p>
     <form class="space-y-4" novalidate @submit.prevent="save">
       <fieldset data-field="channel">
@@ -431,7 +460,15 @@ const segment = (active: boolean) =>
           Cancel
         </button>
         <button type="submit" class="btn btn-primary" :disabled="isSaving" data-action="save">
-          {{ isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Save transfer' }}
+          {{
+            isSaving
+              ? 'Saving…'
+              : correction
+                ? 'Send edit for approval'
+                : isEdit
+                  ? 'Save changes'
+                  : 'Save transfer'
+          }}
         </button>
       </div>
     </form>
