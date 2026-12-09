@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppToast from '@/components/AppToast.vue'
 import { useAuthStore } from '@/stores/auth'
-import { ACCOUNTS_ROLES, APPROVALS_ROLES } from '@/lib/accounts'
+import { ACCOUNTS_ROLES, APPROVALS_ROLES, seesAllApprovals } from '@/lib/accounts'
 import { REPORT_ROLES, activePassportCount } from '@/lib/companyReport'
 import {
   PASSPORT_MANAGER_ROLES,
@@ -208,13 +208,15 @@ const navItems = computed(() => {
   if (APPROVALS_ROLES.includes(role) && can('accounts.approvals')) {
     items.push({
       name: 'accounts-approvals',
-      label: can('accounts.approve') ? 'Approvals' : 'My entries',
+      label: seesAllApprovals(role, can('accounts.approve')) ? 'Approvals' : 'My entries',
       badge:
         approvals.count.value === null
           ? undefined
           : {
               count: approvals.count.value,
-              label: can('accounts.approve') ? 'waiting for approval' : 'returned to you',
+              label: seesAllApprovals(role, can('accounts.approve'))
+                ? 'waiting for approval'
+                : 'returned to you',
             },
     })
   }

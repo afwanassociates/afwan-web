@@ -3,17 +3,15 @@ import { computed, ref } from 'vue'
 import { fetchFinanceSummary } from '@/api/accounts'
 import { fetchReportSummary } from '@/api/reports'
 import FinanceSummaryCards from '@/components/accounts/FinanceSummaryCards.vue'
-import { FINANCE_SUMMARY_ROLES } from '@/lib/accounts'
 import { activePassportCount } from '@/lib/companyReport'
 import { errorMessage } from '@/lib/errors'
-import { useAuthStore } from '@/stores/auth'
+import { can } from '@/lib/permissions'
 import type { FinanceSummary } from '@/types/accounts'
 import type { CompanyCounts } from '@/types/report'
 
-/* ---------- Accounts summary (accounts head, admin, super admin): first ---------- */
+/* ---------- Accounts summary (Settings → Permissions: Accounts summary): first ---------- */
 
-const auth = useAuthStore()
-const showFinance = computed(() => !!auth.user && FINANCE_SUMMARY_ROLES.includes(auth.user.role))
+const showFinance = computed(() => can('accounts.summary'))
 const finance = ref<FinanceSummary | null>(null)
 const financeFailed = ref(false)
 

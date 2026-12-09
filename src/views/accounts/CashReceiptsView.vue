@@ -9,6 +9,7 @@ import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
+import EntryHistoryDialog from '@/components/accounts/EntryHistoryDialog.vue'
 import EditRequestBadge from '@/components/accounts/EditRequestBadge.vue'
 import { useEditRequest } from '@/composables/useEditRequest'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
@@ -26,7 +27,14 @@ import { formatMoney, useCashRefresh } from '@/lib/accounts'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
-import type { ApprovalStatus, CashReceipt, Party, PartyType, PaymentMethod } from '@/types/accounts'
+import type {
+  ApprovalStatus,
+  CashReceipt,
+  EditableType,
+  Party,
+  PartyType,
+  PaymentMethod,
+} from '@/types/accounts'
 
 /**
  * Accounts › Cash receive: money received from parties and owners, as cash or a loan, in
@@ -67,7 +75,12 @@ const filters = computed<Filters>(() => {
   const page = Number(text(route.query.page))
   return {
     q: text(route.query.q).trim(),
-    status: oneOf(text(route.query.status), ['pending', 'approved', 'rejected'] as const),
+    status: oneOf(text(route.query.status), [
+      'pending',
+      'approved',
+      'rejected',
+      'cancelled',
+    ] as const),
     from: ymd(text(route.query.from)),
     to: ymd(text(route.query.to)),
     party_type: oneOf(text(route.query.party_type), ['client', 'owner'] as const),
@@ -190,6 +203,17 @@ const pageLink = (page: number) => ({ query: queryWith({ ...filters.value, page 
 const actions = useApprovalActions(load)
 /** Correcting an approved entry: request, then the edit the super admin allowed. */
 const editRequest = useEditRequest(load)
+
+/* ---------- History (approved and cancelled entries) ---------- */
+
+const historyOpen = ref(false)
+const historyFor = ref<{ type: EditableType; id: number; label: string } | null>(null)
+const hasHistory = (entry: { status: ApprovalStatus }) =>
+  entry.status === 'approved' || entry.status === 'cancelled'
+function openHistory(entry: Parameters<typeof approvalTarget>[0]) {
+  historyFor.value = approvalTarget(entry)
+  historyOpen.value = true
+}
 const approvalTarget = (entry: { id: number; receipt_no: string }) => ({
   type: 'cash-receipts' as const,
   id: entry.id,
@@ -413,6 +437,7 @@ const menuItemClass =
               <option value="pending">Pending approval</option>
               <option value="approved">Approved</option>
               <option value="rejected">Returned</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
         </div>
@@ -470,7 +495,7 @@ const menuItemClass =
                     <PrintLink
                       :to="{ name: 'accounts-cash-receipt-print', params: { id: r.id } }"
                       :label="r.receipt_no"
-                      :approved="r.status === 'approved'"
+                      :approved="r.status === 'approved' || r.status === 'cancelled'"
                     />
                   </td>
                   <td :class="[TABLE_TD, 'whitespace-nowrap']">{{ toDisplayDate(r.date) }}</td>
@@ -550,7 +575,9 @@ const menuItemClass =
                   <td
                     :class="[TABLE_TD, 'text-right font-semibold tabular-nums whitespace-nowrap']"
                   >
-                    {{ formatMoney(r.amount) }}
+                    <span :class="{ 'text-red-700 line-through': r.status === 'cancelled' }">{{
+                      formatMoney(r.amount)
+                    }}</span>
                   </td>
                   <td :class="TABLE_TD">
                     <ApprovalBadge
@@ -558,6 +585,8 @@ const menuItemClass =
                       :label="r.status_label"
                       :reason="r.return_reason"
                       :by="r.returned_by"
+                      :cancel-reason="r.cancel_reason"
+                      :cancelled-by="r.cancelled_by"
                     />
                     <span v-if="r.approved_by" class="block text-xs text-muted"
                       >by {{ r.approved_by }}</span
@@ -574,6 +603,8 @@ const menuItemClass =
                           r.can.update ||
                           r.can.delete ||
                           r.can.request_edit ||
+                          r.can.request_cancel ||
+                          hasHistory(r) ||
                           r.can.submit_edit
                         "
                         :label="`Actions for ${r.receipt_no}`"
@@ -637,6 +668,36 @@ const menuItemClass =
                           Request edit
                         </button>
                         <button
+                          v-if="r.can.request_cancel"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-red-700']"
+                          data-request-cancel
+                          @click="
+                            editRequest.ask(
+                              {
+                                ...approvalTarget(r),
+                                amount: r.amount,
+                                date: r.date,
+                                who: r.party.name,
+                              },
+                              'cancel',
+                            )
+                          "
+                        >
+                          Request cancel
+                        </button>
+                        <button
+                          v-if="hasHistory(r)"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-slate-700']"
+                          data-history
+                          @click="openHistory(r)"
+                        >
+                          History
+                        </button>
+                        <button
                           v-if="r.can.delete"
                           type="button"
                           role="menuitem"
@@ -695,11 +756,19 @@ const menuItemClass =
 
     <ReturnReasonDialog
       v-model:open="editRequest.open.value"
-      :title="`Request edit of ${editRequest.target.value?.label ?? ''}`"
+      :title="`Request ${editRequest.kind.value === 'cancel' ? 'cancel' : 'edit'} of ${editRequest.target.value?.label ?? ''}`"
       :busy="editRequest.busy.value"
       :error="editRequest.error.value"
-      placeholder="e.g. The amount should be 50,000, not 5,00,000"
-      missing-text="Write what is wrong and what it should be."
+      :placeholder="
+        editRequest.kind.value === 'cancel'
+          ? 'e.g. Entered by mistake: the party did not pay'
+          : 'e.g. The amount should be 50,000, not 5,00,000'
+      "
+      :missing-text="
+        editRequest.kind.value === 'cancel'
+          ? 'Write why this entry must be cancelled.'
+          : 'Write what is wrong and what it should be.'
+      "
       confirm-label="Send to super admin"
       busy-label="Sending…"
       @confirm="editRequest.confirm"
@@ -724,10 +793,25 @@ const menuItemClass =
           ৳ {{ formatMoney(editRequest.target.value.amount ?? 0) }}
         </dd>
       </dl>
-      <p class="text-sm text-muted" data-request-edit-note>
+      <p
+        v-if="editRequest.kind.value === 'cancel'"
+        class="text-sm text-muted"
+        data-request-cancel-note
+      >
+        The super admin must approve the cancel. Then the entry no longer counts anywhere (cash,
+        bank, cash book, ledger, Payment Report), but it is kept on record as Cancelled.
+      </p>
+      <p v-else class="text-sm text-muted" data-request-edit-note>
         This entry is approved and locked. The super admin must allow the edit; until your edit is
         approved, the entry counts as it is.
       </p>
     </ReturnReasonDialog>
+
+    <EntryHistoryDialog
+      v-model:open="historyOpen"
+      :type="historyFor?.type ?? null"
+      :id="historyFor?.id ?? null"
+      :label="historyFor?.label ?? ''"
+    />
   </div>
 </template>

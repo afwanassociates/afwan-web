@@ -15,6 +15,7 @@ vi.mock('@/api/accounts', () => ({
   fetchParty: vi.fn(),
   listCashReceipts: vi.fn(),
   requestEdit: vi.fn(),
+  fetchEntryHistory: vi.fn(),
   fetchApprovalSummary: vi.fn(async () => ({ pending: 0, returned_mine: 0, is_approver: true })),
 }))
 
@@ -143,8 +144,14 @@ describe('CashReceiptsView', () => {
   it('keeps approve, return, edit and delete under the row\'s "⋯" menu', async () => {
     await mountView()
 
-    // An approved receipt with nothing to do: no menu.
-    expect(wrapper.find('[data-receipt="49"] [data-row-menu]').exists()).toBe(false)
+    // An approved receipt with nothing else to do: only its history.
+    await wrapper.get('[data-receipt="49"] [data-row-menu]').trigger('click')
+    expect(
+      [...document.querySelectorAll('[data-row-menu-items] [role="menuitem"]')].map((b) =>
+        b.textContent?.trim(),
+      ),
+    ).toEqual(['History'])
+    await wrapper.get('[data-receipt="49"] [data-row-menu]').trigger('click')
     const row = wrapper.get('[data-receipt="50"]')
     expect(row.find('[data-approve]').exists()).toBe(false)
     await row.get('[data-row-menu]').trigger('click')
@@ -189,7 +196,7 @@ describe('CashReceiptsView', () => {
       await mountView('/', withRows(approved as CashReceipt))
 
       const items = await openMenu(49)
-      expect(items.map((b) => b.textContent?.trim())).toEqual(['Request edit'])
+      expect(items.map((b) => b.textContent?.trim())).toEqual(['Request edit', 'History'])
       items[0]!.click()
       await flushPromises()
 
@@ -200,8 +207,58 @@ describe('CashReceiptsView', () => {
       expect(dialog.props('open')).toBe(true)
       dialog.vm.$emit('confirm', 'The amount is 5,000')
       await flushPromises()
-      expect(requestEdit).toHaveBeenCalledWith('cash-receipts', 49, 'The amount is 5,000')
+      expect(requestEdit).toHaveBeenCalledWith('cash-receipts', 49, 'The amount is 5,000', 'edit')
       expect(listCashReceipts).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks the super admin to cancel an approved receipt, with a reason', async () => {
+      const approved = {
+        ...receipt,
+        can: { ...receipt.can, request_edit: true, request_cancel: true },
+        edit_request: null,
+      }
+      vi.mocked(requestEdit).mockResolvedValue({} as never)
+      await mountView('/', withRows(approved as CashReceipt), false)
+
+      const items = await openMenu(49)
+      expect(items.map((b) => b.textContent?.trim())).toEqual([
+        'Request edit',
+        'Request cancel',
+        'History',
+      ])
+      items[1]!.click()
+      await flushPromises()
+
+      const dialog = wrapper
+        .findAllComponents(ReturnReasonDialog)
+        .find((d) => String(d.props('title')).startsWith('Request cancel'))!
+      expect(dialog.props('title')).toBe('Request cancel of Receipt CR-2026-0049')
+      expect(wrapper.find('[data-request-cancel-note]').exists()).toBe(true)
+      dialog.vm.$emit('confirm', 'Entered by mistake')
+      await flushPromises()
+      expect(requestEdit).toHaveBeenCalledWith('cash-receipts', 49, 'Entered by mistake', 'cancel')
+    })
+
+    it('shows a cancelled receipt struck through, with who cancelled it and why', async () => {
+      const cancelled = {
+        ...receipt,
+        status: 'cancelled',
+        status_label: 'Cancelled',
+        cancelled_by: 'Boss',
+        cancel_reason: 'Entered by mistake',
+        can: { ...receipt.can, request_edit: false },
+        edit_request: null,
+      }
+      await mountView('/?status=cancelled', withRows(cancelled as CashReceipt))
+
+      const row = wrapper.get('[data-receipt="49"]')
+      expect(row.find('.line-through').text()).toBe('50,000.00')
+      expect(row.get('[data-cancel-reason]').text()).toBe(
+        '“Entered by mistake” — cancelled by Boss',
+      )
+      expect(listCashReceipts).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'cancelled' }),
+      )
     })
 
     it('shows which entry and amount the request is for', async () => {
@@ -241,7 +298,7 @@ describe('CashReceiptsView', () => {
       expect(badge.text()).toContain('Sent back: “Check the date”')
 
       const items = await openMenu(49)
-      expect(items.map((b) => b.textContent?.trim())).toEqual(['Edit (allowed)'])
+      expect(items.map((b) => b.textContent?.trim())).toEqual(['Edit (allowed)', 'History'])
       items[0]!.click()
       await flushPromises()
       const form = wrapper.getComponent(CashReceiptFormDialog)

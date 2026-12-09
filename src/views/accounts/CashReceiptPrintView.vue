@@ -46,6 +46,9 @@ const doc = computed(() => {
     preparedBy: r.prepared_by ?? r.created_by ?? null,
     approvedBy: r.approved_by ?? null,
     approvedAt: r.approved_at,
+    cancelledBy: r.cancelled_by ?? null,
+    cancelledAt: r.cancelled_at ?? null,
+    cancelReason: r.cancel_reason ?? null,
     signatures: ['Received by (party)', `Authorized signature · ${company.name}`],
   }
 })

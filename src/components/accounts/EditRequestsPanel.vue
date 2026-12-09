@@ -15,6 +15,9 @@ import type { EditableType, EditRequestItem, EditRequestStage } from '@/types/ac
  * team asks (on the cash pages); the super admin allows or declines here; the team edits the
  * entry; its changes wait here (Edit approval) until the super admin approves them, sends them
  * back to be fixed, or declines. Until approved, the entry counts as it was.
+ *
+ * A cancel request (kind "cancel") sits in Edit requests too: the super admin approves the
+ * cancel (the entry leaves the books, kept on record as Cancelled) or declines it.
  */
 const props = defineProps<{
   stage: EditRequestStage
@@ -56,6 +59,8 @@ async function load() {
 watch(() => props.stage, load, { immediate: true })
 
 const label = (item: EditRequestItem) => item.entry.reference ?? item.entry.kind
+/** "Edit" or "Cancel", for messages. */
+const what = (item: EditRequestItem) => (item.kind === 'cancel' ? 'Cancel' : 'Edit')
 /** A time from the API, as its date in Dhaka. */
 const day = (iso: string) => toDisplayDate(businessToday(new Date(iso)))
 /** "— Rina, 06-12-2026" */
@@ -73,12 +78,16 @@ async function decide(item: EditRequestItem, action: 'grant' | 'approve') {
     toast.success(
       action === 'grant'
         ? `Edit of ${label(item)} allowed. ${item.requested_by ?? 'The accounts team'} can edit it now.`
-        : `Edit of ${label(item)} approved: the entry is updated.`,
+        : item.kind === 'cancel'
+          ? `${label(item)} cancelled: it no longer counts, and stays on record as Cancelled.`
+          : `Edit of ${label(item)} approved: the entry is updated.`,
     )
     if (action === 'approve') refreshCash()
   } catch (error) {
     if (errorStatus(error) !== 401)
-      toast.error(errorMessage(error, `Could not update the edit of ${label(item)}.`))
+      toast.error(
+        errorMessage(error, `Could not update the ${what(item).toLowerCase()} of ${label(item)}.`),
+      )
   } finally {
     busyId.value = null
     load()
@@ -109,7 +118,7 @@ async function confirmReason(reason: string) {
     reasonOpen.value = false
     toast.success(
       target.action === 'decline'
-        ? `Edit of ${label(target.item)} declined. The entry stays as it is.`
+        ? `${what(target.item)} of ${label(target.item)} declined. The entry stays as it is.`
         : `Edit of ${label(target.item)} sent back to be fixed.`,
     )
     load()
@@ -177,7 +186,9 @@ const actionClass =
             <span
               class="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1"
               :class="{
-                'bg-slate-50 text-slate-800 ring-slate-300': item.status === 'requested',
+                'bg-red-50 text-red-800 ring-red-300': item.kind === 'cancel',
+                'bg-slate-50 text-slate-800 ring-slate-300':
+                  item.kind !== 'cancel' && item.status === 'requested',
                 'bg-sky-50 text-sky-800 ring-sky-300': item.status === 'granted',
                 'bg-violet-50 text-violet-800 ring-violet-300': item.status === 'submitted',
               }"
@@ -187,6 +198,14 @@ const actionClass =
           </div>
         </div>
 
+        <p
+          v-if="item.kind === 'cancel'"
+          class="mt-3 text-sm font-semibold text-red-800"
+          data-cancel-request
+        >
+          Asks to cancel this approved entry. If approved, it no longer counts anywhere and stays on
+          record as Cancelled. It counts as it is until then.
+        </p>
         <p class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm" data-reason>
           <span class="font-semibold">Why:</span> “{{ item.reason }}”
           <span class="text-muted">{{ askedBy(item) }}</span>
@@ -286,10 +305,11 @@ const actionClass =
             type="button"
             :class="[actionClass, 'bg-green-700 text-white hover:bg-green-800']"
             :disabled="busyId === item.id"
-            data-approve-edit
+            :data-approve-edit="item.kind === 'cancel' ? undefined : ''"
+            :data-approve-cancel="item.kind === 'cancel' ? '' : undefined"
             @click="decide(item, 'approve')"
           >
-            Approve edit
+            {{ item.kind === 'cancel' ? 'Approve cancel' : 'Approve edit' }}
           </button>
         </div>
       </li>
@@ -299,20 +319,26 @@ const actionClass =
       v-model:open="reasonOpen"
       :title="
         reasonFor?.action === 'decline'
-          ? `Decline edit of ${reasonFor ? label(reasonFor.item) : ''}`
+          ? `Decline ${reasonFor ? what(reasonFor.item).toLowerCase() : 'edit'} of ${reasonFor ? label(reasonFor.item) : ''}`
           : `Send back edit of ${reasonFor ? label(reasonFor.item) : ''}`
       "
       :busy="reasonBusy"
       :error="reasonError"
       :placeholder="
         reasonFor?.action === 'decline'
-          ? 'e.g. The receipt is correct as it is'
+          ? reasonFor?.item.kind === 'cancel'
+            ? 'e.g. The money was received; keep the entry'
+            : 'e.g. The receipt is correct as it is'
           : 'e.g. The date should be 02-12-2026'
       "
       :missing-text="
         reasonFor?.action === 'decline' ? 'Write why it is declined.' : 'Write what to fix.'
       "
-      :confirm-label="reasonFor?.action === 'decline' ? 'Decline edit' : 'Send back'"
+      :confirm-label="
+        reasonFor?.action === 'decline'
+          ? `Decline ${reasonFor ? what(reasonFor.item).toLowerCase() : 'edit'}`
+          : 'Send back'
+      "
       :busy-label="reasonFor?.action === 'decline' ? 'Declining…' : 'Sending…'"
       @confirm="confirmReason"
     />

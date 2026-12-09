@@ -3,14 +3,15 @@ import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
 import EditRequestsPanel from '@/components/accounts/EditRequestsPanel.vue'
+import EntryHistoryDialog from '@/components/accounts/EntryHistoryDialog.vue'
 import ListPager from '@/components/accounts/ListPager.vue'
 import { perPage } from '@/composables/usePerPage'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import { fetchApprovals } from '@/api/accounts'
 import { useApprovalActions, type ApprovalTarget } from '@/composables/useApprovalActions'
-import { ACCOUNTS_ROLES, formatMoney } from '@/lib/accounts'
+import { ACCOUNTS_ROLES, formatMoney, isApprovalsApprover, seesAllApprovals } from '@/lib/accounts'
 import { openBillCopy } from '@/lib/billCopy'
-import { toDisplayDate } from '@/lib/dates'
+import { businessToday, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { staffTitle } from '@/lib/pageTitle'
 import { can } from '@/lib/permissions'
@@ -18,12 +19,13 @@ import { TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { usePageHeading } from '@/composables/usePageHeading'
-import type { ApprovalItem, ApprovalType } from '@/types/accounts'
+import type { ApprovalItem, ApprovalType, EditableType } from '@/types/accounts'
 
 /**
- * Accounts › Approvals (Prepared → Approved). Approvers (accounts head, admin, super admin)
- * see every entry waiting for approval and every returned one, and approve or return here;
- * nobody approves an entry they prepared or edited. For the accounts team the page is
+ * Accounts › Approvals (Prepared → Approved). The accounts head approves or returns the
+ * accounts staff's entries; the super admin sees and decides only the entries an accounts head
+ * prepared or edited (and the edit requests); admins see every entry but only look. Nobody
+ * approves an entry they prepared or edited. For the accounts staff the page is
  * "My entries": only what they prepared (the API filters it), opening on the ones returned to
  * them for correction.
  */
@@ -32,7 +34,10 @@ const router = useRouter()
 const auth = useAuthStore()
 const toast = useToast()
 
-const isApprover = computed(() => can('accounts.approve'))
+const isApprover = computed(() => isApprovalsApprover(auth.user?.role, can('accounts.approve')))
+/** Approvers and admins (who only look) see everyone's entries; the staff their own. */
+const seesAll = computed(() => seesAllApprovals(auth.user?.role, can('accounts.approve')))
+const isSuperAdmin = computed(() => auth.user?.role === 'super_admin')
 /** Admins approve here but have no parties or cash pages, so they get no links to them. */
 const canOpenEntries = computed(() => !!auth.user && ACCOUNTS_ROLES.includes(auth.user.role))
 const typeId = useId()
@@ -56,11 +61,11 @@ const PAGES: Record<ApprovalType, string> = {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 /** The tab shown without ?status: approvers start on the queue, the team on what to fix. */
-const defaultStatus = computed(() => (isApprover.value ? 'pending' : 'rejected'))
+const defaultStatus = computed(() => (seesAll.value ? 'pending' : 'rejected'))
 
 /** The tabs: the approval queue, and the edit requests of approved cash entries. */
-type Tab = 'pending' | 'rejected' | 'edit-requests' | 'edit-approval'
-const TAB_VALUES: Tab[] = ['pending', 'rejected', 'edit-requests', 'edit-approval']
+type Tab = 'pending' | 'rejected' | 'edit-requests' | 'edit-approval' | 'cancelled'
+const TAB_VALUES: Tab[] = ['pending', 'rejected', 'edit-requests', 'edit-approval', 'cancelled']
 
 const filters = computed(() => {
   const type = text(route.query.type)
@@ -104,7 +109,7 @@ async function load() {
   isLoading.value = true
   loadError.value = null
   try {
-    const status = filters.value.status as 'pending' | 'rejected'
+    const status = filters.value.status as 'pending' | 'rejected' | 'cancelled'
     const result = await fetchApprovals(status, filters.value.type || undefined)
     if (id === requestId) items.value = result
   } catch (error) {
@@ -162,7 +167,7 @@ function openLink(item: ApprovalItem) {
 }
 
 const tabs = computed(() => [
-  ...(isApprover.value
+  ...(seesAll.value
     ? ([
         { status: 'pending', label: 'Waiting for approval' },
         { status: 'rejected', label: 'Returned' },
@@ -174,15 +179,36 @@ const tabs = computed(() => [
   // Correcting approved cash entries: a separate step, decided by the super admin.
   { status: 'edit-requests', label: 'Edit requests' } as const,
   { status: 'edit-approval', label: 'Edit approval' } as const,
+  // Every cancelled entry, kept for checking later (the super admin, the head and admins).
+  ...(seesAll.value ? [{ status: 'cancelled', label: 'Cancelled entries' } as const] : []),
 ])
 
-const pageTitle = computed(() => (isApprover.value ? 'Approvals' : 'My entries'))
+const isCancelledTab = computed(() => filters.value.status === 'cancelled')
+
+/* ---------- History of a cancelled entry ---------- */
+
+const historyOpen = ref(false)
+const historyFor = ref<{ type: EditableType; id: number; label: string } | null>(null)
+function openHistory(item: ApprovalItem) {
+  historyFor.value = {
+    type: item.type as EditableType,
+    id: item.id,
+    label: item.reference ?? item.kind,
+  }
+  historyOpen.value = true
+}
+
+const pageTitle = computed(() => (seesAll.value ? 'Approvals' : 'My entries'))
 watch(pageTitle, (title) => (document.title = staffTitle(title)), { immediate: true })
 usePageHeading(() => ({
   title: pageTitle.value,
-  subtitle: isApprover.value
-    ? "Entries count in the cash book and ledgers only after approval. You can't approve an entry you prepared or edited."
-    : 'The entries you prepared. Fix the ones returned to you and save them again; the accounts & finance head approves them.',
+  subtitle: isSuperAdmin.value
+    ? 'The entries an accounts & finance head prepared or edited, and the edit requests of approved entries. The accounts staff’s entries are approved by the accounts & finance head.'
+    : isApprover.value
+      ? "Entries count in the cash book and ledgers only after approval. You can't approve an entry you prepared or edited: those go to the super admin."
+      : seesAll.value
+        ? 'Every entry waiting for approval, to look at. The accounts & finance head approves them (the super admin approves the head’s own).'
+        : 'The entries you prepared. Fix the ones returned to you and save them again; the accounts & finance head approves them.',
 }))
 
 const inputClass =
@@ -239,11 +265,13 @@ const actionClass =
 
       <p v-else-if="items.length === 0" class="py-12 text-center font-semibold text-ink" data-empty>
         {{
-          filters.status === 'pending'
-            ? 'Nothing is waiting for approval.'
-            : isApprover
-              ? 'No returned entries.'
-              : 'Nothing was returned to you.'
+          filters.status === 'cancelled'
+            ? 'No cancelled entries.'
+            : filters.status === 'pending'
+              ? 'Nothing is waiting for approval.'
+              : seesAll
+                ? 'No returned entries.'
+                : 'Nothing was returned to you.'
         }}
       </p>
 
@@ -322,8 +350,10 @@ const actionClass =
                           : ''
                     "
                   >
-                    {{ item.direction === 'in' ? '+' : item.direction === 'out' ? '−' : '' }}
-                    {{ formatMoney(item.amount) }}
+                    <span :class="{ 'line-through': item.status === 'cancelled' }">
+                      {{ item.direction === 'in' ? '+' : item.direction === 'out' ? '−' : '' }}
+                      {{ formatMoney(item.amount) }}
+                    </span>
                   </span>
                 </td>
                 <td :class="TABLE_TD">
@@ -332,10 +362,27 @@ const actionClass =
                     :label="item.status_label"
                     :reason="item.return_reason"
                     :by="item.returned_by"
+                    :cancel-reason="item.cancel_reason"
+                    :cancelled-by="item.cancelled_by"
                   />
+                  <span
+                    v-if="item.status === 'cancelled' && item.cancelled_at"
+                    class="block text-xs text-muted"
+                    data-cancelled-at
+                    >on {{ toDisplayDate(businessToday(new Date(item.cancelled_at))) }}</span
+                  >
                 </td>
                 <td class="py-3">
                   <div class="flex flex-wrap justify-end gap-1">
+                    <button
+                      v-if="isCancelledTab"
+                      type="button"
+                      :class="[actionClass, 'text-slate-700 hover:bg-slate-100']"
+                      data-history
+                      @click="openHistory(item)"
+                    >
+                      History
+                    </button>
                     <button
                       v-if="item.can.approve"
                       type="button"
@@ -371,6 +418,13 @@ const actionClass =
         <ListPager :meta="meta" :page-link="pageLink" noun="entries" data-approvals-pager />
       </div>
     </section>
+
+    <EntryHistoryDialog
+      v-model:open="historyOpen"
+      :type="historyFor?.type ?? null"
+      :id="historyFor?.id ?? null"
+      :label="historyFor?.label ?? ''"
+    />
 
     <ReturnReasonDialog
       v-model:open="actions.returnOpen.value"

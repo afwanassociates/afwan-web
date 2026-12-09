@@ -44,11 +44,30 @@ export const SORTABLE: readonly CompanyReportSortKey[] = [
   'balance',
 ]
 
+/**
+ * The reference report's count columns. Unlike the company report, each passport is counted
+ * once, where it is now (the API works it out), so Left over … Returned add up to Total:
+ * Medical fit = fit, Calling not done yet; Calling done = waiting for Visa; … Flight done = flight
+ * done (flown abroad). In process is a sum (Medical pending to Flight done), not a place.
+ */
+export const REFERENCE_COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label: string }[] = [
+  { key: 'total', label: 'Total' },
+  { key: 'not_started', label: 'Left over' },
+  { key: 'medical_pending', label: 'Medical pending' },
+  { key: 'medical_fit', label: 'Medical fit' },
+  { key: 'calling_done', label: 'Calling done' },
+  { key: 'visa_done', label: 'Visa done' },
+  { key: 'bmet_done', label: 'BMET done' },
+  { key: 'flight_done', label: 'Flight done' },
+  { key: 'in_process', label: 'In process' },
+  { key: 'returned', label: 'Returned' },
+  { key: 'medical_unfit', label: 'Unfit' },
+]
+
 /** Sortable columns of the reference report (no quota or balance). */
 export const REFERENCE_SORTABLE: readonly ReferenceReportSortKey[] = [
   'name',
-  'type',
-  ...COUNT_COLUMNS.map((c) => c.key),
+  ...REFERENCE_COUNT_COLUMNS.map((c) => c.key),
 ]
 
 /**
@@ -79,7 +98,8 @@ export function nextSort<K extends string = CompanyReportSortKey>(
 /** Colour of a count cell: zero is muted, "in process" is amber. */
 export function countClass(key: keyof CompanyCounts, value: number): string {
   if (value === 0) return 'text-slate-400'
-  if (key === 'in_process') return 'font-semibold text-amber-700'
+  if (key === 'in_process' || key === 'medical_pending' || key === 'not_started')
+    return 'font-semibold text-amber-700'
   return 'text-ink'
 }
 

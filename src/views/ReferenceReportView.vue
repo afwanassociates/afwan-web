@@ -14,7 +14,7 @@ import {
 import { useToast } from '@/composables/useToast'
 import { usePageHeading } from '@/composables/usePageHeading'
 import {
-  COUNT_COLUMNS,
+  REFERENCE_COUNT_COLUMNS as COUNT_COLUMNS,
   REFERENCE_SORTABLE,
   countClass,
   countryName,
@@ -235,9 +235,13 @@ const referenceLink = (id: number) => ({ name: 'reference-report-detail', params
 
 const inputClass =
   'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
-const th = 'px-3 py-3 font-semibold whitespace-nowrap'
 const sortButton =
   'inline-flex items-center gap-1 rounded uppercase tracking-wider hover:text-primary-800'
+/** Count headers wrap onto two lines ("Medical / pending"), so every column fits on screen. */
+const countTh = 'px-2 py-2 align-bottom font-semibold text-right'
+const countSortButton =
+  'ml-auto inline-flex max-w-[5.5rem] items-end justify-end gap-0.5 rounded text-right leading-tight uppercase tracking-wide hover:text-primary-800'
+const countTd = 'px-2 py-2 text-right tabular-nums'
 </script>
 
 <template>
@@ -379,14 +383,21 @@ const sortButton =
         </div>
 
         <div v-else :class="{ 'opacity-60 transition-opacity': isLoading }">
-          <div class="overflow-x-auto">
+          <!-- Scrolls inside, so the column headers and the totals stay in view -->
+          <div class="max-h-[70vh] overflow-auto" data-table-scroll>
             <table class="w-full text-left text-sm" data-report-table>
               <caption class="sr-only">
                 References with passport counts. Column headers sort the table.
               </caption>
-              <thead class="border-b border-stroke text-xs text-muted">
+              <thead
+                class="sticky top-0 z-10 bg-white text-xs text-muted shadow-[inset_0_-1px_0_var(--color-stroke,#e2e8f0)]"
+              >
                 <tr>
-                  <th scope="col" :class="th" :aria-sort="ariaSort('name')">
+                  <th
+                    scope="col"
+                    class="w-44 px-2 py-3 align-bottom font-semibold whitespace-nowrap"
+                    :aria-sort="ariaSort('name')"
+                  >
                     <button type="button" :class="sortButton" @click="sortBy('name')">
                       Reference
                       <span aria-hidden="true">{{
@@ -394,29 +405,16 @@ const sortButton =
                       }}</span>
                     </button>
                   </th>
-                  <th scope="col" :class="th" :aria-sort="ariaSort('type')">
-                    <button
-                      type="button"
-                      :class="sortButton"
-                      data-sort="type"
-                      @click="sortBy('type')"
-                    >
-                      Type
-                      <span aria-hidden="true">{{
-                        sort.key === 'type' ? (sort.desc ? '↓' : '↑') : ''
-                      }}</span>
-                    </button>
-                  </th>
                   <th
                     v-for="col in COUNT_COLUMNS"
                     :key="col.key"
                     scope="col"
-                    :class="[th, 'text-right']"
+                    :class="countTh"
                     :aria-sort="ariaSort(col.key)"
                   >
                     <button
                       type="button"
-                      :class="sortButton"
+                      :class="countSortButton"
                       :data-sort="col.key"
                       @click="sortBy(col.key)"
                     >
@@ -436,7 +434,10 @@ const sortButton =
                   :data-reference-row="row.id"
                   @click="router.push(referenceLink(row.id))"
                 >
-                  <th scope="row" class="px-3 py-3 text-left font-semibold">
+                  <th
+                    scope="row"
+                    class="max-w-[11rem] px-2 py-2 text-left leading-snug font-semibold break-words"
+                  >
                     <RouterLink
                       :to="referenceLink(row.id)"
                       class="text-primary-800 underline-offset-4 hover:underline"
@@ -451,33 +452,32 @@ const sortButton =
                       Inactive
                     </span>
                   </th>
-                  <td class="px-3 py-3 whitespace-nowrap text-slate-700">{{ row.type_label }}</td>
                   <td
                     v-for="col in COUNT_COLUMNS"
                     :key="col.key"
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="countClass(col.key, row[col.key])"
+                    :class="[countTd, countClass(col.key, row[col.key])]"
                     :data-count="col.key"
                   >
                     {{ row[col.key] }}
                   </td>
                 </tr>
               </tbody>
-              <tfoot v-if="report.totals" class="border-t-2 border-primary-200 bg-primary-50/70">
+              <tfoot
+                v-if="report.totals"
+                class="sticky bottom-0 z-10 bg-primary-50 shadow-[inset_0_2px_0_var(--color-primary-200,#bfdbfe)]"
+              >
                 <tr class="font-semibold" data-totals>
-                  <th scope="row" class="px-3 py-3 text-left text-ink">
+                  <th scope="row" class="max-w-[11rem] px-2 py-2 text-left text-ink">
                     Totals
                     <span class="block text-xs font-normal text-muted">
                       All {{ meta?.total ?? rows.length }}
                       {{ (meta?.total ?? rows.length) === 1 ? 'reference' : 'references' }}
                     </span>
                   </th>
-                  <td class="px-3 py-3" />
                   <td
                     v-for="col in COUNT_COLUMNS"
                     :key="col.key"
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="countClass(col.key, report.totals[col.key])"
+                    :class="[countTd, countClass(col.key, report.totals[col.key])]"
                     :data-total="col.key"
                   >
                     {{ report.totals[col.key] }}
@@ -486,6 +486,13 @@ const sortButton =
               </tfoot>
             </table>
           </div>
+          <p class="mt-2 text-xs text-muted" data-count-note>
+            Each passport is counted once, where it is now: Left over (not sent to medical yet) +
+            Medical pending + Medical fit (Calling not done yet) + Calling done (waiting for Visa) +
+            Visa done (waiting for BMET) + BMET done (waiting for the flight) + Flight done (flown
+            abroad) + Unfit + Returned = Total. In process = Medical pending to Flight done (the
+            Left over, Unfit and Returned are not in it).
+          </p>
 
           <nav
             v-if="meta"

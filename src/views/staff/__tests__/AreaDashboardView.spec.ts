@@ -60,7 +60,7 @@ async function mountDashboard(role?: Role) {
 }
 
 describe('AreaDashboardView', () => {
-  it.each(['admin', 'super_admin', 'accounts_head'] as const)(
+  it.each(['admin', 'super_admin', 'accounts_head', 'accounts'] as const)(
     'shows the accounts summary first, then the passport summary, to %s',
     async (role) => {
       await mountDashboard(role)
@@ -87,7 +87,7 @@ describe('AreaDashboardView', () => {
     },
   )
 
-  it.each(['accounts', 'data_entry', 'operation_head'] as const)(
+  it.each(['data_entry', 'operation_head'] as const)(
     'shows no accounts summary to %s',
     async (role) => {
       await mountDashboard(role)

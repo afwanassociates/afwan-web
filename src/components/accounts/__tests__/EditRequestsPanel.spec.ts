@@ -16,6 +16,7 @@ vi.mock('@/api/accounts', () => ({
 function request(overrides: Partial<EditRequestItem> = {}): EditRequestItem {
   return {
     id: 7,
+    kind: 'edit',
     status: 'requested',
     status_label: 'Edit requested',
     reason: 'The amount is 50,000',
@@ -109,6 +110,26 @@ describe('EditRequestsPanel', () => {
     expect(change.text()).toContain('50,000.00')
     expect(wrapper.find('[data-grant]').exists()).toBe(false)
     await wrapper.get('[data-approve-edit]').trigger('click')
+    await flushPromises()
+    expect(decideEditRequest).toHaveBeenCalledWith(7, 'approve')
+  })
+
+  it('approves a cancel request: no allowing, no draft', async () => {
+    vi.mocked(decideEditRequest).mockResolvedValue(request({ status: 'approved' }))
+    await mountPanel('requests', [
+      request({
+        kind: 'cancel',
+        status_label: 'Cancel requested',
+        reason: 'Entered by mistake',
+        can: { grant: false, decline: true, approve: true, send_back: false, edit: false },
+      }),
+    ])
+
+    expect(wrapper.find('[data-cancel-request]').exists()).toBe(true)
+    expect(wrapper.find('[data-grant]').exists()).toBe(false)
+    const button = wrapper.get('[data-approve-cancel]')
+    expect(button.text()).toBe('Approve cancel')
+    await button.trigger('click')
     await flushPromises()
     expect(decideEditRequest).toHaveBeenCalledWith(7, 'approve')
   })

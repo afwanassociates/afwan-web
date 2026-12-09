@@ -59,6 +59,7 @@ const APPROVAL_TEXT: Record<PaymentReportPartyReceipt['status'], { text: string;
   approved: { text: 'Approved', cls: 'text-green-700' },
   pending: { text: 'Waiting approval', cls: 'text-amber-700' },
   rejected: { text: 'Returned', cls: 'text-red-700' },
+  cancelled: { text: 'Cancelled', cls: 'text-red-700 line-through' },
 }
 
 /* ---------- Filters (in the URL) ---------- */

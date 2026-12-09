@@ -43,6 +43,7 @@ export const PERMISSION_KEYS = [
   'steps.mark_online',
   'steps.record',
   // Accounts pages and buttons (the accounts team; Approvals also the approvers)
+  'accounts.summary',
   'accounts.parties',
   'accounts.party_rates',
   'accounts.cash',
@@ -92,7 +93,8 @@ export const DEFAULTS: Record<(typeof PERMISSION_KEYS)[number], readonly Role[]>
   'agents.assign': ['data_entry'],
   'agents.request_undo': ['data_entry'],
   'agents.undo_approval': ['operation_head'],
-  'accounts.approve': ['super_admin', 'admin', 'accounts_head'],
+  // The accounts staff's entries; an accounts head's own go to the super admin (fixed rule).
+  'accounts.approve': ['accounts_head'],
   'reports.export': EVERY_ROLE,
   'flow.add_passport': PASSPORT_TEAM,
   'flow.entry_list': PASSPORT_TEAM,
@@ -101,6 +103,8 @@ export const DEFAULTS: Record<(typeof PERMISSION_KEYS)[number], readonly Role[]>
   'medical.result': PASSPORT_TEAM,
   'steps.mark_online': PASSPORT_TEAM,
   'steps.record': PASSPORT_TEAM,
+  // The dashboard's Accounts summary (read-only money totals).
+  'accounts.summary': [...ACCOUNTS_TEAM, 'admin', 'super_admin'],
   'accounts.parties': ACCOUNTS_TEAM,
   'accounts.party_rates': ['accounts_head'],
   'accounts.cash': ACCOUNTS_TEAM,

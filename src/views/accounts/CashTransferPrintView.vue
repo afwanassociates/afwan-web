@@ -48,6 +48,9 @@ const doc = computed(() => {
     preparedBy: t.prepared_by ?? t.created_by ?? null,
     approvedBy: t.approved_by ?? null,
     approvedAt: t.approved_at,
+    cancelledBy: t.cancelled_by ?? null,
+    cancelledAt: t.cancelled_at ?? null,
+    cancelReason: t.cancel_reason ?? null,
     signatures: [
       isDeposit.value ? 'Deposited by' : 'Withdrawn by',
       'Prepared by',

@@ -12,6 +12,7 @@ import type { ApprovalItem } from '@/types/accounts'
 
 vi.mock('@/api/accounts', () => ({
   fetchApprovals: vi.fn(),
+  fetchEntryHistory: vi.fn(),
   approveEntry: vi.fn(),
   returnEntry: vi.fn(),
   fetchApprovalSummary: vi.fn(async () => ({ pending: 0, returned_mine: 1, is_approver: true })),
@@ -193,6 +194,58 @@ describe('ApprovalsView', () => {
 
     expect(wrapper.find('h1').text()).toBe('Approvals')
     expect(fetchApprovals).toHaveBeenCalledWith('pending', undefined)
+  })
+
+  it("opens the super admin on the queue of the accounts heads' entries", async () => {
+    vi.mocked(fetchApprovals).mockResolvedValue([item()])
+    await mountView('super_admin')
+
+    expect(wrapper.find('h1').text()).toBe('Approvals')
+    expect(fetchApprovals).toHaveBeenCalledWith('pending', undefined)
+    expect(wrapper.find('[data-approve]').exists()).toBe(true)
+  })
+
+  it('lists the cancelled entries for the super admin, with their history', async () => {
+    vi.mocked(fetchApprovals).mockResolvedValue([
+      item({
+        status: 'cancelled',
+        status_label: 'Cancelled',
+        cancelled_by: 'Boss',
+        cancelled_at: '2026-12-09T06:00:00Z',
+        cancel_reason: 'Entered by mistake',
+        can: { approve: false, send_back: false },
+      }),
+    ])
+    await mountView('super_admin', '/accounts/approvals?status=cancelled')
+
+    expect(wrapper.find('[data-tab="cancelled"]').text()).toBe('Cancelled entries')
+    expect(fetchApprovals).toHaveBeenCalledWith('cancelled', undefined)
+    const row = wrapper.get('[data-item="cash-receipts-5"]')
+    expect(row.get('[data-cancel-reason]').text()).toBe('“Entered by mistake” — cancelled by Boss')
+    expect(row.get('[data-cancelled-at]').text()).toBe('on 09-12-2026')
+    expect(row.find('[data-history]').exists()).toBe(true)
+    expect(row.find('[data-approve]').exists()).toBe(false)
+  })
+
+  it('has no Cancelled entries tab for the accounts staff', async () => {
+    vi.mocked(fetchApprovals).mockResolvedValue([])
+    await mountView('accounts')
+    expect(wrapper.find('[data-tab="cancelled"]').exists()).toBe(false)
+  })
+
+  it('lets admins only look: no buttons, no hints', async () => {
+    vi.mocked(fetchApprovals).mockResolvedValue([
+      item({
+        can: { approve: false, send_back: false },
+        approve_denied: "Only the accounts & finance head approves the accounts staff's entries.",
+      }),
+    ])
+    await mountView('admin')
+
+    expect(wrapper.findAll('tbody tr[data-item]')).toHaveLength(1)
+    expect(wrapper.find('[data-approve]').exists()).toBe(false)
+    expect(wrapper.find('[data-return]').exists()).toBe(false)
+    expect(wrapper.find('[data-approve-denied]').exists()).toBe(false)
   })
 
   it('pages the entries on both tabs, keeping the tab', async () => {

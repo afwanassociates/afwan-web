@@ -12,10 +12,15 @@ import {
   fetchReferenceReport,
 } from '@/api/reports'
 import { useToast } from '@/composables/useToast'
-import { countClass, rememberReferenceRows, rememberedReferenceRow } from '@/lib/companyReport'
+import {
+  REFERENCE_COUNT_COLUMNS,
+  countClass,
+  rememberReferenceRows,
+  rememberedReferenceRow,
+} from '@/lib/companyReport'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import type { Paginated } from '@/types/auth'
-import type { CompanyCounts, CompanyPassport, ReferenceReportRow } from '@/types/report'
+import type { CompanyPassport, ReferenceReportRow } from '@/types/report'
 
 /** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
 const perPage = usePerPage(() => load())
@@ -55,19 +60,8 @@ async function loadHeader(id: number) {
   }
 }
 
-const MINI_COUNTS: { key: keyof CompanyCounts; label: string }[] = [
-  { key: 'total', label: 'Total' },
-  { key: 'not_started', label: 'Not started' },
-  { key: 'medical_pending', label: 'Medical pending' },
-  { key: 'medical_fit', label: 'Medical fit' },
-  { key: 'medical_unfit', label: 'Unfit' },
-  { key: 'calling_done', label: 'Calling' },
-  { key: 'visa_done', label: 'Visa' },
-  { key: 'bmet_done', label: 'BMET' },
-  { key: 'flight_done', label: 'Flight done' },
-  { key: 'in_process', label: 'In process' },
-  { key: 'returned', label: 'Returned' },
-]
+/** The reference report's columns (each passport counted once, where it is now). */
+const MINI_COUNTS = REFERENCE_COUNT_COLUMNS
 
 /* ---------- Passports ---------- */
 

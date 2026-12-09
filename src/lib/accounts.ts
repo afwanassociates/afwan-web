@@ -35,14 +35,22 @@ export function rateSaveMessage(r: { filled: number; updated: number; kept: numb
   return parts.join(' ')
 }
 
-/**
- * Roles that see the money summary cards (totals, closing balances): the accounts head on
- * Cash Management and the dashboard, admins on the dashboard only. Not accounts users.
- */
-export const FINANCE_SUMMARY_ROLES: readonly Role[] = ['accounts_head', 'admin', 'super_admin']
-
 /** Roles of the Approvals page: the accounts team (their own entries) and the approvers. */
 export const APPROVALS_ROLES: readonly Role[] = [...ACCOUNTS_ROLES, 'admin', 'super_admin']
+
+/**
+ * Who approves on the Approvals page: the accounts head (accounts.approve: the accounts staff's
+ * entries) and the super admin (the entries an accounts head prepared or edited, and the edit
+ * requests). Admins see every entry but only look.
+ */
+export function isApprovalsApprover(role: Role | undefined, canApprove: boolean): boolean {
+  return canApprove || role === 'super_admin'
+}
+
+/** Who sees everyone's entries on the Approvals page (the rest see only their own). */
+export function seesAllApprovals(role: Role | undefined, canApprove: boolean): boolean {
+  return isApprovalsApprover(role, canApprove) || role === 'admin'
+}
 
 export const PARTY_TYPE_LABELS: Record<PartyType, string> = {
   client: 'Party / Client',

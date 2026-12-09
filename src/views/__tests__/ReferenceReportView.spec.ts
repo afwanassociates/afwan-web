@@ -96,32 +96,58 @@ beforeEach(() => {
 afterEach(() => wrapper.unmount())
 
 describe('Reference report', () => {
-  it('shows the company report counts per reference, without quota or balance', async () => {
+  it('shows each passport once per reference, where it is now, without quota or balance', async () => {
     await mountAs('accounts')
 
     const headers = wrapper.findAll('thead th').map((th) => th.text().replace(/[↑↓]/g, '').trim())
     expect(headers).toEqual([
       'Reference',
-      'Type',
       'Total',
+      'Left over',
+      'Medical pending',
       'Medical fit',
-      'Unfit',
-      'Calling',
-      'Visa',
-      'BMET',
+      'Calling done',
+      'Visa done',
+      'BMET done',
       'Flight done',
       'In process',
       'Returned',
+      'Unfit',
     ])
+    expect(wrapper.get('[data-count-note]').text()).toContain('Each passport is counted once')
     expect(wrapper.text()).not.toContain('Balance')
     expect(wrapper.text()).not.toContain('Quota')
     const first = wrapper.get('[data-reference-row="1"]')
     expect(first.text()).toContain('Abdul Karim')
     expect(first.text()).toContain('01711-000000')
-    expect(first.text()).toContain('Person')
+    expect(first.text()).not.toContain('Person')
     expect(first.get('[data-count="total"]').text()).toBe('4')
     expect(wrapper.get('[data-totals] [data-total="total"]').text()).toBe('8')
     expect(wrapper.get('[data-totals]').text()).toContain('All 2 references')
+  })
+
+  it('shows the passports left over (not sent to medical yet) and medical pending', async () => {
+    vi.mocked(fetchReferenceReport).mockResolvedValue({
+      ...REPORT,
+      data: [row({ id: 1, not_started: 5, medical_pending: 3 }), row({ id: 2, name: 'Sea Star' })],
+      totals: { ...REPORT.totals, not_started: 6, medical_pending: 3 },
+    })
+    await mountAs('accounts')
+
+    expect(wrapper.get('[data-reference-row="1"] [data-count="not_started"]').text()).toBe('5')
+    expect(wrapper.get('[data-reference-row="1"] [data-count="medical_pending"]').text()).toBe('3')
+    expect(wrapper.get('[data-totals] [data-total="not_started"]').text()).toBe('6')
+
+    await wrapper.get('[data-sort="not_started"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.sort).toBe('-not_started')
+  })
+
+  it('keeps the column headers and the totals in view while the table scrolls', async () => {
+    await mountAs('accounts')
+    expect(wrapper.get('[data-table-scroll]').classes()).toContain('overflow-auto')
+    expect(wrapper.get('[data-report-table] thead').classes()).toContain('sticky')
+    expect(wrapper.get('[data-report-table] tfoot').classes()).toContain('sticky')
   })
 
   it('reads the type, sort and page from the URL and sorts by a column', async () => {

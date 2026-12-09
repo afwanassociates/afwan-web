@@ -189,6 +189,7 @@ const STATUS_BADGE: Record<ApprovalStatus, string> = {
   pending: 'bg-amber-50 text-amber-800 ring-amber-300',
   approved: 'bg-green-50 text-green-800 ring-green-300',
   rejected: 'bg-red-50 text-red-800 ring-red-300',
+  cancelled: 'bg-red-600 text-white ring-red-700',
 }
 
 const inputClass =

@@ -4,6 +4,8 @@ import { downloadCsv } from '@/api/reports'
 import type {
   EditableType,
   EditRequestItem,
+  EditRequestKind,
+  EntryHistory,
   EditRequestStage,
   ApprovalItem,
   Expense,
@@ -344,7 +346,7 @@ export async function fetchFinanceSummary(): Promise<FinanceSummary> {
 
 /** The queue: every pending (or returned) entry, oldest first. */
 export async function fetchApprovals(
-  status: 'pending' | 'rejected' = 'pending',
+  status: 'pending' | 'rejected' | 'cancelled' = 'pending',
   type?: ApprovalType,
 ): Promise<ApprovalItem[]> {
   const { data } = await api.get<{ data: ApprovalItem[] }>(`${BASE}/approvals`, {
@@ -388,17 +390,25 @@ export async function returnEntry(type: ApprovalType, id: number, reason: string
 
 /* ---------- Edit requests (correcting an approved cash entry) ---------- */
 
-/** Ask the super admin to allow an edit of an approved receipt, payment or transfer. */
+/** Ask the super admin to allow an edit of (or to cancel) an approved receipt, payment or transfer. */
 export async function requestEdit(
   type: EditableType,
   id: number,
   reason: string,
+  kind: EditRequestKind = 'edit',
 ): Promise<EditRequestItem> {
   const { data } = await api.post<{ data: EditRequestItem }>(`${BASE}/edit-requests`, {
     type,
     id,
     reason,
+    kind,
   })
+  return data.data
+}
+
+/** An approved cash entry's edits and cancel, with what each changed. */
+export async function fetchEntryHistory(type: EditableType, id: number): Promise<EntryHistory> {
+  const { data } = await api.get<{ data: EntryHistory }>(`${BASE}/history/${type}/${id}`)
   return data.data
 }
 

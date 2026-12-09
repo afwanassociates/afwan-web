@@ -28,6 +28,10 @@ const props = defineProps<{
     preparedBy: string | null
     approvedBy: string | null
     approvedAt: string | null
+    /** A cancelled entry prints with a CANCELLED mark, for the record. */
+    cancelledBy?: string | null
+    cancelledAt?: string | null
+    cancelReason?: string | null
     signatures: string[]
   } | null
 }>()
@@ -38,7 +42,7 @@ const phone = company.phone.startsWith('[') ? null : company.phone
 /** Only an approved entry prints (user, 2026-12-06): one waiting or returned is blocked. */
 const blocked = computed(() => {
   const status = props.doc?.status
-  if (!status || status === 'approved') return null
+  if (!status || status === 'approved' || status === 'cancelled') return null
   return status === 'pending' ? 'is waiting for approval' : 'was returned for correction'
 })
 
@@ -50,6 +54,10 @@ const people = computed(() => {
   if (d.approvedBy) {
     text += ` · Approved by ${d.approvedBy}`
     if (d.approvedAt) text += ` on ${toDisplayDate(d.approvedAt.slice(0, 10))}`
+  }
+  if (d.status === 'cancelled') {
+    text += ` · Cancelled by ${d.cancelledBy ?? '—'}`
+    if (d.cancelledAt) text += ` on ${toDisplayDate(d.cancelledAt.slice(0, 10))}`
   }
   return text
 })
@@ -101,6 +109,27 @@ function print() {
       class="relative mx-auto max-w-3xl overflow-hidden bg-white p-8 text-sm text-slate-900 shadow-md print:max-w-none print:p-0 print:shadow-none"
       data-print-document
     >
+      <!-- A cancelled entry: kept for the record, worth nothing. -->
+      <template v-if="doc.status === 'cancelled'">
+        <div
+          class="pointer-events-none absolute inset-0 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <span
+            class="-rotate-30 rounded-lg border-8 border-red-600/40 px-8 py-2 text-7xl font-black tracking-widest text-red-600/40"
+            >CANCELLED</span
+          >
+        </div>
+        <p
+          class="mb-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-center text-sm font-semibold text-red-800"
+          data-cancelled
+        >
+          CANCELLED — this entry does not count.<template v-if="doc.cancelReason">
+            Reason: “{{ doc.cancelReason }}”</template
+          >
+        </p>
+      </template>
+
       <!-- Letterhead -->
       <header class="flex items-start justify-between gap-6 border-b-2 border-primary-900 pb-4">
         <div>

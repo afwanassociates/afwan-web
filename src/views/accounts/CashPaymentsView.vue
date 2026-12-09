@@ -5,6 +5,7 @@ import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
+import EntryHistoryDialog from '@/components/accounts/EntryHistoryDialog.vue'
 import EditRequestBadge from '@/components/accounts/EditRequestBadge.vue'
 import { useEditRequest } from '@/composables/useEditRequest'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
@@ -28,6 +29,7 @@ import { errorMessage, errorStatus } from '@/lib/errors'
 import { TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
 import type {
   ApprovalStatus,
+  EditableType,
   CashPayment,
   CashPaymentType,
   Party,
@@ -76,7 +78,12 @@ const filters = computed<Filters>(() => {
   const page = Number(text(route.query.page))
   return {
     q: text(route.query.q).trim(),
-    status: oneOf(text(route.query.status), ['pending', 'approved', 'rejected'] as const),
+    status: oneOf(text(route.query.status), [
+      'pending',
+      'approved',
+      'rejected',
+      'cancelled',
+    ] as const),
     from: ymd(text(route.query.from)),
     to: ymd(text(route.query.to)),
     payee_type: oneOf(text(route.query.payee_type), ['client', 'owner', 'other'] as const),
@@ -192,6 +199,17 @@ const pageLink = (page: number) => ({ query: queryWith({ ...filters.value, page 
 const actions = useApprovalActions(load)
 /** Correcting an approved entry: request, then the edit the super admin allowed. */
 const editRequest = useEditRequest(load)
+
+/* ---------- History (approved and cancelled entries) ---------- */
+
+const historyOpen = ref(false)
+const historyFor = ref<{ type: EditableType; id: number; label: string } | null>(null)
+const hasHistory = (entry: { status: ApprovalStatus }) =>
+  entry.status === 'approved' || entry.status === 'cancelled'
+function openHistory(entry: Parameters<typeof approvalTarget>[0]) {
+  historyFor.value = approvalTarget(entry)
+  historyOpen.value = true
+}
 const approvalTarget = (entry: { id: number; payment_no: string }) => ({
   type: 'cash-payments' as const,
   id: entry.id,
@@ -425,6 +443,7 @@ const menuItemClass =
               <option value="pending">Pending approval</option>
               <option value="approved">Approved</option>
               <option value="rejected">Returned</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
         </div>
@@ -478,7 +497,7 @@ const menuItemClass =
                     <PrintLink
                       :to="{ name: 'accounts-cash-payment-print', params: { id: p.id } }"
                       :label="p.payment_no"
-                      :approved="p.status === 'approved'"
+                      :approved="p.status === 'approved' || p.status === 'cancelled'"
                     />
                   </td>
                   <td :class="[TABLE_TD, 'whitespace-nowrap']">{{ toDisplayDate(p.date) }}</td>
@@ -524,7 +543,9 @@ const menuItemClass =
                   <td
                     :class="[TABLE_TD, 'text-right font-semibold tabular-nums whitespace-nowrap']"
                   >
-                    {{ formatMoney(p.amount) }}
+                    <span :class="{ 'text-red-700 line-through': p.status === 'cancelled' }">{{
+                      formatMoney(p.amount)
+                    }}</span>
                   </td>
                   <td :class="TABLE_TD">
                     <ApprovalBadge
@@ -532,6 +553,8 @@ const menuItemClass =
                       :label="p.status_label"
                       :reason="p.return_reason"
                       :by="p.returned_by"
+                      :cancel-reason="p.cancel_reason"
+                      :cancelled-by="p.cancelled_by"
                     />
                     <span v-if="p.approved_by" class="block text-xs text-muted"
                       >by {{ p.approved_by }}</span
@@ -548,6 +571,8 @@ const menuItemClass =
                           p.can.update ||
                           p.can.delete ||
                           p.can.request_edit ||
+                          p.can.request_cancel ||
+                          hasHistory(p) ||
                           p.can.submit_edit
                         "
                         :label="`Actions for ${p.payment_no}`"
@@ -611,6 +636,36 @@ const menuItemClass =
                           Request edit
                         </button>
                         <button
+                          v-if="p.can.request_cancel"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-red-700']"
+                          data-request-cancel
+                          @click="
+                            editRequest.ask(
+                              {
+                                ...approvalTarget(p),
+                                amount: p.amount,
+                                date: p.date,
+                                who: p.payee_name,
+                              },
+                              'cancel',
+                            )
+                          "
+                        >
+                          Request cancel
+                        </button>
+                        <button
+                          v-if="hasHistory(p)"
+                          type="button"
+                          role="menuitem"
+                          :class="[menuItemClass, 'text-slate-700']"
+                          data-history
+                          @click="openHistory(p)"
+                        >
+                          History
+                        </button>
+                        <button
                           v-if="p.can.delete"
                           type="button"
                           role="menuitem"
@@ -668,11 +723,19 @@ const menuItemClass =
 
     <ReturnReasonDialog
       v-model:open="editRequest.open.value"
-      :title="`Request edit of ${editRequest.target.value?.label ?? ''}`"
+      :title="`Request ${editRequest.kind.value === 'cancel' ? 'cancel' : 'edit'} of ${editRequest.target.value?.label ?? ''}`"
       :busy="editRequest.busy.value"
       :error="editRequest.error.value"
-      placeholder="e.g. The amount should be 50,000, not 5,00,000"
-      missing-text="Write what is wrong and what it should be."
+      :placeholder="
+        editRequest.kind.value === 'cancel'
+          ? 'e.g. Entered by mistake: the party did not pay'
+          : 'e.g. The amount should be 50,000, not 5,00,000'
+      "
+      :missing-text="
+        editRequest.kind.value === 'cancel'
+          ? 'Write why this entry must be cancelled.'
+          : 'Write what is wrong and what it should be.'
+      "
       confirm-label="Send to super admin"
       busy-label="Sending…"
       @confirm="editRequest.confirm"
@@ -697,10 +760,25 @@ const menuItemClass =
           ৳ {{ formatMoney(editRequest.target.value.amount ?? 0) }}
         </dd>
       </dl>
-      <p class="text-sm text-muted" data-request-edit-note>
+      <p
+        v-if="editRequest.kind.value === 'cancel'"
+        class="text-sm text-muted"
+        data-request-cancel-note
+      >
+        The super admin must approve the cancel. Then the entry no longer counts anywhere (cash,
+        bank, cash book, ledger, Payment Report), but it is kept on record as Cancelled.
+      </p>
+      <p v-else class="text-sm text-muted" data-request-edit-note>
         This entry is approved and locked. The super admin must allow the edit; until your edit is
         approved, the entry counts as it is.
       </p>
     </ReturnReasonDialog>
+
+    <EntryHistoryDialog
+      v-model:open="historyOpen"
+      :type="historyFor?.type ?? null"
+      :id="historyFor?.id ?? null"
+      :label="historyFor?.label ?? ''"
+    />
   </div>
 </template>

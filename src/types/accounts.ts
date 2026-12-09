@@ -6,13 +6,18 @@ import type { CountryOption, CountrySummary } from '@/types/country'
 
 /* ---------- Approval (Prepared → Approved) ---------- */
 
-/** Only approved entries count in the cash book, cash in hand and ledgers. */
-export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
+/**
+ * Only approved entries count in the cash book, cash in hand and ledgers. A cancelled entry (an
+ * approved one cancelled with the super admin's approval) is kept on record but never counts.
+ */
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
 
 /** What the current user may do with an entry (decided by the API). */
 export interface EntryPermissions {
   /** An approved cash entry: ask the super admin to allow an edit. */
   request_edit?: boolean
+  /** An approved cash entry: ask the super admin to cancel it. */
+  request_cancel?: boolean
   /** The super admin allowed an edit: save the corrected entry for approval. */
   submit_edit?: boolean
   update: boolean
@@ -29,9 +34,13 @@ export interface EntryPermissions {
  */
 export type EditRequestStatus = 'requested' | 'granted' | 'submitted' | 'approved' | 'declined'
 
+/** An edit (correct the entry) or a cancel (take it out of the books, keep it on record). */
+export type EditRequestKind = 'edit' | 'cancel'
+
 /** The open edit request of a cash receipt, payment or transfer. */
 export interface EntryEditRequestSummary {
   id: number
+  kind: EditRequestKind
   status: EditRequestStatus
   status_label: string
   reason: string
@@ -48,6 +57,7 @@ export type EditRequestStage = 'requests' | 'approval'
 /** One row of the edit request tabs. */
 export interface EditRequestItem {
   id: number
+  kind: EditRequestKind
   status: EditRequestStatus
   status_label: string
   reason: string
@@ -88,9 +98,61 @@ export interface ApprovalFields {
   returned_by?: string | null
   returned_at: string | null
   return_reason: string | null
+  /** Cancelled with the super admin's approval: who, when and why. */
+  cancelled_by?: string | null
+  cancelled_at?: string | null
+  cancel_reason?: string | null
   /** A cash entry's open edit request (none on ledger lines). */
   edit_request?: EntryEditRequestSummary | null
   can: EntryPermissions
+}
+
+/** One edit or cancel request in an entry's history. */
+export interface EntryHistoryRequest {
+  id: number
+  kind: EditRequestKind
+  status: EditRequestStatus
+  status_label: string
+  reason: string
+  requested_by: string | null
+  requested_at: string | null
+  granted_by: string | null
+  granted_at: string | null
+  submitted_by: string | null
+  submitted_at: string | null
+  decided_by: string | null
+  decided_at: string | null
+  decline_reason: string | null
+  /** What an approved edit changed, field by field. */
+  changes: { field: string; from: string; to: string }[]
+  /** The entry as it was when the edit or cancel was approved. */
+  snapshot: {
+    fields: { field: string; value: string }[]
+    companies: { company_name: string | null; amount: number; passports: { entry_no: number }[] }[]
+  } | null
+}
+
+/** GET /accounts/history/{type}/{id}: an approved cash entry's edits and cancel. */
+export interface EntryHistory {
+  entry: {
+    type: EditableType
+    id: number
+    kind: string
+    reference: string | null
+    title: string
+    detail: string
+    date: string
+    amount: number
+    status: ApprovalStatus
+    status_label: string
+    prepared_by: string | null
+    approved_by: string | null
+    approved_at: string | null
+    cancelled_by: string | null
+    cancelled_at: string | null
+    cancel_reason: string | null
+  }
+  requests: EntryHistoryRequest[]
 }
 
 /** URL segment of an entry type in /api/accounts/approvals/{type}/{id}/… */
@@ -117,6 +179,11 @@ export interface ApprovalItem {
   updated_by: string | null
   returned_by: string | null
   return_reason: string | null
+  approved_by?: string | null
+  /** On the Cancelled entries tab: who cancelled it, when and why. */
+  cancelled_by?: string | null
+  cancelled_at?: string | null
+  cancel_reason?: string | null
   created_at: string | null
   can: { approve: boolean; send_back: boolean }
   /** Why approving is refused for this user (e.g. they prepared it). */
