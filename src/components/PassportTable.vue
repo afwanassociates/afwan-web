@@ -32,6 +32,8 @@ const props = withDefaults(
     stickyActions?: boolean
     /** Show the serial number ("No.") first (the Passport Entry List). */
     showEntryNo?: boolean
+    /** A wider Passport cell (name over number), so long names keep to fewer lines. */
+    widePassport?: boolean
     /**
      * Tick boxes (e.g. to return many passports together): the ticked ids, or null for no
      * tick boxes. Only rows passing `selectable` get one.
@@ -47,6 +49,7 @@ const props = withDefaults(
     defaultActions: true,
     stickyActions: false,
     showEntryNo: false,
+    widePassport: false,
     selected: null,
     selectable: () => true,
   },
@@ -205,7 +208,14 @@ const menuItemClass = 'block w-full px-4 py-2 text-left text-sm font-semibold ho
             <th scope="col" class="py-3 pr-4 font-semibold whitespace-nowrap">Passport name</th>
             <th scope="col" class="py-3 pr-4 font-semibold whitespace-nowrap">Passport number</th>
           </template>
-          <th v-else scope="col" class="py-3 pr-4 font-semibold">Passport</th>
+          <th
+            v-else
+            scope="col"
+            class="py-3 pr-4 font-semibold"
+            :class="{ 'min-w-[14rem] pr-6': widePassport }"
+          >
+            Passport
+          </th>
           <th
             v-for="column in columns"
             :key="column"
@@ -245,7 +255,11 @@ const menuItemClass = 'block w-full px-4 py-2 text-left text-sm font-semibold ho
           >
             {{ entry.entry_no }}
           </td>
-          <td class="py-3 pr-4" data-cell="passport_name">
+          <td
+            class="py-3 pr-4"
+            :class="{ 'min-w-[14rem] pr-6': widePassport && !splitNameNumber }"
+            data-cell="passport_name"
+          >
             <RouterLink
               :to="{ name: 'passport-detail', params: { id: entry.id } }"
               class="rounded-sm font-semibold text-primary-900 underline-offset-4 hover:underline"

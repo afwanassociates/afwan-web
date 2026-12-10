@@ -174,7 +174,7 @@ describe('CompanyView', () => {
 
       await button.trigger('click')
       await flushPromises()
-      expect(downloadCompanyPassportsCsv).toHaveBeenCalledWith(7)
+      expect(downloadCompanyPassportsCsv).toHaveBeenCalledWith(7, { place: undefined })
       expect(useToast().toasts.value.map((t) => t.message)).toContain(
         'Downloaded company-abc-passports-01-05-2026.csv.',
       )
@@ -240,5 +240,47 @@ describe('CompanyView', () => {
     expect(wrapper.find('[data-scan-card]').exists()).toBe(false)
     expect(wrapper.find('tbody img, tbody object').exists()).toBe(false)
     expect(wrapper.text()).not.toMatch(/scan copy/i)
+  })
+
+  it('lists the passports reference-wise, and a count card filters them', async () => {
+    const withReference = (id: number, reference: { id: number; name: string } | null) => ({
+      ...passport(id, `PASSPORT ${id}`),
+      reference: reference as CompanyPassport['reference'],
+    })
+    vi.mocked(fetchCompanyPassports).mockResolvedValue({
+      ...PAGE_1,
+      data: [
+        withReference(1, { id: 3, name: 'Abdul Karim' }),
+        withReference(2, { id: 3, name: 'Abdul Karim' }),
+        withReference(3, null),
+      ],
+      group_by: 'reference',
+      group_counts: [
+        { id: 3, count: 9 },
+        { id: null, count: 1 },
+      ],
+    } as unknown as Awaited<ReturnType<typeof fetchCompanyPassports>>)
+    await mountAs('accounts')
+
+    const headings = wrapper.findAll('[data-group]').map((g) =>
+      g
+        .findAll('span')
+        .map((t) => t.text())
+        .join(' '),
+    )
+    expect(headings).toEqual(['Abdul Karim 9 passports', 'No reference 1 passport'])
+
+    await wrapper.get('[data-mini="medical_pending"] button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.place).toBe('medical_pending')
+    expect(fetchCompanyPassports).toHaveBeenLastCalledWith(7, {
+      page: 1,
+      per_page: 15,
+      place: 'medical_pending',
+    })
+    expect(wrapper.get('[data-list-filter]').text()).toContain('Medical pending')
+    await wrapper.get('[data-show-all]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.place).toBeUndefined()
   })
 })

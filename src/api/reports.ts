@@ -1,12 +1,13 @@
 import api from '@/lib/api'
 import { businessToday, toDisplayDate } from '@/lib/dates'
-import type { Paginated } from '@/types/auth'
-import type { ReferenceSummary } from '@/types/passport'
+import type { ReferenceSummary, ReferenceType } from '@/types/passport'
 import type {
   CompanyCounts,
-  CompanyPassport,
   CompanyReport,
   CompanyReportParams,
+  ReferencePassportsParams,
+  ReportPassports,
+  ReportPlace,
   ReferenceReport,
   ReferenceReportParams,
 } from '@/types/report'
@@ -61,20 +62,46 @@ export async function downloadCsv(url: string, params: object, prefix: string): 
   return fileName
 }
 
-/** Downloads every passport of a company as CSV (newest first). Returns the file name. */
-export function downloadCompanyPassportsCsv(companyId: number): Promise<string> {
-  return downloadCsv(`${BASE}/companies/${companyId}/passports`, {}, 'company-passports')
+/** The filters of a company's passport list (and the totals-row list of every company). */
+export interface CompanyPassportsParams {
+  page?: number
+  per_page?: number
+  /** Only the passports of this column (Medical pending, In process, …). */
+  place?: ReportPlace
+  /** Only this reference's passports. */
+  reference_id?: number
 }
 
-/** A company's passports, newest first (15 per page by default). */
+/**
+ * Downloads a company's passports as CSV (reference-wise; the same column and reference filter
+ * as the list). Returns the file name.
+ */
+export function downloadCompanyPassportsCsv(
+  companyId: number,
+  params: Pick<CompanyPassportsParams, 'place' | 'reference_id'> = {},
+): Promise<string> {
+  return downloadCsv(`${BASE}/companies/${companyId}/passports`, params, 'company-passports')
+}
+
+/** A company's passports, reference-wise (15 per page by default). */
 export async function fetchCompanyPassports(
   companyId: number,
-  params: { page?: number; per_page?: number } = {},
-): Promise<Paginated<CompanyPassport>> {
-  const { data } = await api.get<Paginated<CompanyPassport>>(
-    `${BASE}/companies/${companyId}/passports`,
-    { params },
-  )
+  params: CompanyPassportsParams = {},
+): Promise<ReportPassports> {
+  const { data } = await api.get<ReportPassports>(`${BASE}/companies/${companyId}/passports`, {
+    params,
+  })
+  return data
+}
+
+/**
+ * The passports behind a totals-row number of the Company report: every company's (the
+ * report's country, company and reference filters), reference-wise.
+ */
+export async function fetchAllCompanyPassports(
+  params: CompanyPassportsParams & { country_code?: string; company_id?: number } = {},
+): Promise<ReportPassports> {
+  const { data } = await api.get<ReportPassports>(`${BASE}/company-passports`, { params })
   return data
 }
 
@@ -98,18 +125,41 @@ export function downloadReferenceReportCsv(
 /** A reference's passports, newest first (15 per page by default). */
 export async function fetchReferencePassports(
   referenceId: number,
-  params: { page?: number; per_page?: number } = {},
-): Promise<Paginated<CompanyPassport>> {
-  const { data } = await api.get<Paginated<CompanyPassport>>(
+  params: ReferencePassportsParams = {},
+): Promise<ReportPassports> {
+  const { data } = await api.get<ReportPassports>(
     `${BASE}/reference-report/${referenceId}/passports`,
     { params },
   )
   return data
 }
 
-/** Downloads every passport of a reference as CSV (newest first). Returns the file name. */
-export function downloadReferencePassportsCsv(referenceId: number): Promise<string> {
-  return downloadCsv(`${BASE}/reference-report/${referenceId}/passports`, {}, 'reference-passports')
+/**
+ * The passports behind a totals-row number of the References report: every reference's
+ * (the report's type and company filters), optionally of one column.
+ */
+export async function fetchAllReferencePassports(
+  params: ReferencePassportsParams & { type?: ReferenceType; reference_id?: number } = {},
+): Promise<ReportPassports> {
+  const { data } = await api.get<ReportPassports>(`${BASE}/reference-report/passports`, {
+    params,
+  })
+  return data
+}
+
+/**
+ * Downloads a reference's passports as CSV (newest first; the same column and company filter
+ * as the list). Returns the file name.
+ */
+export function downloadReferencePassportsCsv(
+  referenceId: number,
+  params: Pick<ReferencePassportsParams, 'place' | 'company_id'> = {},
+): Promise<string> {
+  return downloadCsv(
+    `${BASE}/reference-report/${referenceId}/passports`,
+    params,
+    'reference-passports',
+  )
 }
 
 /* ---------- Reference options ---------- */

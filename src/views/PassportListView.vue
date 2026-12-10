@@ -728,8 +728,8 @@ const inputClass =
                 ? ['reference', 'company', 'received', 'recruitment_agent', 'entered_by']
                 : ['reference', 'company', 'received', 'entered_by']
             "
-            split-name-number
             show-entry-no
+            wide-passport
             :selected="
               bulkReturn.enabled.value
                 ? bulkReturn.selected.value

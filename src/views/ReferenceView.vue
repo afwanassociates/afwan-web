@@ -2,7 +2,7 @@
 import { can } from '@/lib/permissions'
 import { usePerPage } from '@/composables/usePerPage'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import LatestStatusText from '@/components/LatestStatusText.vue'
 import PassportListBody from '@/components/PassportListBody.vue'
 import WorkflowStepper from '@/components/WorkflowStepper.vue'
@@ -14,13 +14,13 @@ import {
 import { useToast } from '@/composables/useToast'
 import {
   REFERENCE_COUNT_COLUMNS,
+  listGroups,
   countClass,
   rememberReferenceRows,
   rememberedReferenceRow,
 } from '@/lib/companyReport'
 import { errorMessage, errorStatus } from '@/lib/errors'
-import type { Paginated } from '@/types/auth'
-import type { CompanyPassport, ReferenceReportRow } from '@/types/report'
+import type { ReportPassports, ReferencePlace, ReferenceReportRow } from '@/types/report'
 
 /** Rows per page (the dropdown by the pagination): reload from page 1 when it changes. */
 const perPage = usePerPage(() => load())
@@ -31,6 +31,7 @@ const perPage = usePerPage(() => load())
  * company page.
  */
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 
 const referenceId = computed(() => Number(route.params.id))
@@ -63,9 +64,34 @@ async function loadHeader(id: number) {
 /** The reference report's columns (each passport counted once, where it is now). */
 const MINI_COUNTS = REFERENCE_COUNT_COLUMNS
 
+/* ---------- The list's column filter (in the URL) ---------- */
+
+/** ?place= (a column: Medical pending, In process, …) narrows the passports. */
+const place = computed<ReferencePlace | undefined>(() => {
+  const value = String(route.query.place ?? '')
+  return MINI_COUNTS.some((c) => c.key === value && c.key !== 'total')
+    ? (value as ReferencePlace)
+    : undefined
+})
+const placeLabel = computed(() => MINI_COUNTS.find((c) => c.key === place.value)?.label)
+const isFiltered = computed(() => place.value !== undefined)
+
+/** Shows the passports of one column (Total: all of them). */
+function filterBy(newPlace: ReferencePlace | undefined) {
+  router.replace({
+    query: {
+      ...route.query,
+      place: newPlace && newPlace !== 'total' ? newPlace : undefined,
+      page: undefined,
+    },
+  })
+}
+
+const isActive = (key: ReferencePlace) => isFiltered.value && place.value === key
+
 /* ---------- Passports ---------- */
 
-const list = shallowRef<Paginated<CompanyPassport> | null>(null)
+const list = shallowRef<ReportPassports | null>(null)
 const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 const notFound = ref(false)
@@ -79,7 +105,11 @@ async function load() {
   loadError.value = null
   notFound.value = false
   try {
-    const result = await fetchReferencePassports(id, { page: page.value, per_page: perPage.value })
+    const result = await fetchReferencePassports(id, {
+      page: page.value,
+      per_page: perPage.value,
+      place: place.value,
+    })
     if (request !== requestId) return
     list.value = result
     // Once per reference (not per page).
@@ -97,7 +127,7 @@ async function load() {
 }
 
 watch(
-  [referenceId, page],
+  [referenceId, page, place],
   ([id], old) => {
     if (!old || old[0] !== id) {
       row.value = rememberedReferenceRow(id) ?? null
@@ -119,7 +149,7 @@ async function exportCsv() {
   if (isExporting.value) return
   isExporting.value = true
   try {
-    const fileName = await downloadReferencePassportsCsv(referenceId.value)
+    const fileName = await downloadReferencePassportsCsv(referenceId.value, { place: place.value })
     toast.success(`Downloaded ${fileName}.`)
   } catch (error) {
     toast.error(errorMessage(error, 'Could not export the passports. Please try again.'))
@@ -130,6 +160,8 @@ async function exportCsv() {
 
 const title = computed(() => row.value?.name ?? list.value?.data[0]?.reference?.name ?? 'Reference')
 const th = 'py-3 pr-4 font-semibold'
+/** Company-wise group headings (the API sorts a reference's passports by company). */
+const groups = computed(() => listGroups(list.value))
 </script>
 
 <template>
@@ -169,23 +201,43 @@ const th = 'py-3 pr-4 font-semibold'
           class="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5"
           data-mini-counts
         >
-          <li
-            v-for="c in MINI_COUNTS"
-            :key="c.key"
-            class="rounded-xl bg-white/80 px-3 py-2 ring-1 ring-stroke"
-            :data-mini="c.key"
-          >
-            <span class="block text-xs text-muted">{{ c.label }}</span>
-            <span class="text-lg font-bold tabular-nums" :class="countClass(c.key, row[c.key])">
-              {{ row[c.key] }}
-            </span>
+          <li v-for="c in MINI_COUNTS" :key="c.key" :data-mini="c.key">
+            <button
+              type="button"
+              class="w-full rounded-xl bg-white/80 px-3 py-2 text-left ring-1 ring-stroke hover:ring-primary-300"
+              :class="{ 'ring-2 ring-primary-600': isActive(c.key) }"
+              :aria-pressed="isActive(c.key)"
+              @click="filterBy(c.key)"
+            >
+              <span class="block text-xs text-muted">{{ c.label }}</span>
+              <span class="text-lg font-bold tabular-nums" :class="countClass(c.key, row[c.key])">
+                {{ row[c.key] }}
+              </span>
+            </button>
           </li>
         </ul>
       </section>
 
       <!-- Passports: the heading and Export CSV above the card, the list inside it. -->
       <div class="mt-6 flex flex-wrap items-end justify-between gap-4" data-passports-header>
-        <h2 id="passports-heading" class="text-lg font-semibold text-ink">Passports</h2>
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 id="passports-heading" class="text-lg font-semibold text-ink">Passports</h2>
+          <span
+            v-if="isFiltered"
+            class="inline-flex items-center gap-2 rounded-full bg-primary-100 px-3 py-1 text-sm font-semibold text-primary-900"
+            data-list-filter
+          >
+            {{ placeLabel }}
+            <button
+              type="button"
+              class="text-primary-700 underline underline-offset-2"
+              data-show-all
+              @click="filterBy(undefined)"
+            >
+              Show all
+            </button>
+          </span>
+        </div>
         <button
           v-if="can('reports.export')"
           type="button"
@@ -215,7 +267,9 @@ const th = 'py-3 pr-4 font-semibold'
           :is-loading="isLoading"
           :load-error="loadError"
           :page-link="pageLink"
-          empty-title="This reference has no passports yet."
+          :empty-title="
+            isFiltered ? 'No passports match this filter.' : 'This reference has no passports yet.'
+          "
           @retry="load"
         >
           <div class="overflow-x-auto">
@@ -231,30 +285,42 @@ const th = 'py-3 pr-4 font-semibold'
                 </tr>
               </thead>
               <tbody class="divide-y divide-stroke">
-                <tr
-                  v-for="p in list?.data ?? []"
-                  :key="p.id"
-                  class="align-top"
-                  :data-passport-row="p.id"
-                >
-                  <td class="py-3 pr-4 text-right text-slate-700 tabular-nums" data-cell="entry_no">
-                    {{ p.entry_no }}
-                  </td>
-                  <th scope="row" class="py-3 pr-4 text-left font-semibold text-ink">
-                    {{ p.passport_name }}
-                  </th>
-                  <td class="py-3 pr-4 font-mono tracking-wider whitespace-nowrap text-ink">
-                    {{ p.passport_number }}
-                  </td>
-                  <td class="py-3 pr-4 text-slate-700">{{ p.company?.name ?? '—' }}</td>
-                  <td class="py-3 pr-4">
-                    <LatestStatusText :latest-status="p.latest_status" />
-                  </td>
-                  <td class="py-3">
-                    <!-- Display only: no workflow buttons on this page. -->
-                    <WorkflowStepper :steps="p.workflow.steps" compact />
-                  </td>
-                </tr>
+                <template v-for="(p, index) in list?.data ?? []" :key="p.id">
+                  <tr
+                    v-if="groups.startsAt(index)"
+                    class="bg-primary-50/60"
+                    :data-group="groups.id(p)"
+                  >
+                    <th scope="colgroup" colspan="6" class="px-3 py-2 text-left text-sm">
+                      <span class="font-semibold text-primary-900">{{ groups.name(p) }}</span>
+                      <span class="ml-2 font-normal text-muted">
+                        {{ groups.count(p) }} {{ groups.count(p) === 1 ? 'passport' : 'passports' }}
+                      </span>
+                    </th>
+                  </tr>
+                  <tr class="align-top" :data-passport-row="p.id">
+                    <td
+                      class="py-3 pr-4 text-right text-slate-700 tabular-nums"
+                      data-cell="entry_no"
+                    >
+                      {{ p.entry_no }}
+                    </td>
+                    <th scope="row" class="py-3 pr-4 text-left font-semibold text-ink">
+                      {{ p.passport_name }}
+                    </th>
+                    <td class="py-3 pr-4 font-mono tracking-wider whitespace-nowrap text-ink">
+                      {{ p.passport_number }}
+                    </td>
+                    <td class="py-3 pr-4 text-slate-700">{{ p.company?.name ?? '—' }}</td>
+                    <td class="py-3 pr-4">
+                      <LatestStatusText :latest-status="p.latest_status" />
+                    </td>
+                    <td class="py-3">
+                      <!-- Display only: no workflow buttons on this page. -->
+                      <WorkflowStepper :steps="p.workflow.steps" compact />
+                    </td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>

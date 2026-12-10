@@ -1,10 +1,12 @@
 import { useCountriesStore } from '@/stores/countries'
 import type {
   CompanyCounts,
+  CompanyPassport,
   CompanyReportRow,
   CompanyReportSortKey,
   ReferenceReportRow,
   ReferenceReportSortKey,
+  ReportPassports,
 } from '@/types/report'
 
 /**
@@ -25,32 +27,13 @@ export const REPORT_ROLES = [
 ] as const
 
 /** Count columns of the report table, in order. */
-export const COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label: string }[] = [
-  { key: 'total', label: 'Total' },
-  { key: 'medical_fit', label: 'Medical fit' },
-  { key: 'medical_unfit', label: 'Unfit' },
-  { key: 'calling_done', label: 'Calling' },
-  { key: 'visa_done', label: 'Visa' },
-  { key: 'bmet_done', label: 'BMET' },
-  { key: 'flight_done', label: 'Flight done' },
-  { key: 'in_process', label: 'In process' },
-  { key: 'returned', label: 'Returned' },
-]
-
-export const SORTABLE: readonly CompanyReportSortKey[] = [
-  'name',
-  'quota',
-  ...COUNT_COLUMNS.map((c) => c.key),
-  'balance',
-]
-
 /**
- * The reference report's count columns. Unlike the company report, each passport is counted
- * once, where it is now (the API works it out), so Left over … Returned add up to Total:
- * Medical fit = fit, Calling not done yet; Calling done = waiting for Visa; … Flight done = flight
- * done (flown abroad). In process is a sum (Medical pending to Flight done), not a place.
+ * The company and reference reports' count columns. Each passport is counted once, where it is
+ * now (the API works it out), so Left over … Unfit add up to Total: Medical fit = fit, Calling
+ * not done yet; Calling done = waiting for Visa; … Flight done = flown abroad. In process is a
+ * sum (Medical pending to Flight done), not a place.
  */
-export const REFERENCE_COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label: string }[] = [
+export const COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label: string }[] = [
   { key: 'total', label: 'Total' },
   { key: 'not_started', label: 'Left over' },
   { key: 'medical_pending', label: 'Medical pending' },
@@ -63,6 +46,19 @@ export const REFERENCE_COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label
   { key: 'returned', label: 'Returned' },
   { key: 'medical_unfit', label: 'Unfit' },
 ]
+
+/** The Company report page's count columns: all but Left over (Total still counts them). */
+export const COMPANY_COUNT_COLUMNS = COUNT_COLUMNS.filter((c) => c.key !== 'not_started')
+
+export const SORTABLE: readonly CompanyReportSortKey[] = [
+  'name',
+  'quota',
+  ...COMPANY_COUNT_COLUMNS.map((c) => c.key),
+  'balance',
+]
+
+/** The reference report's count columns: the same as the company report's. */
+export const REFERENCE_COUNT_COLUMNS = COUNT_COLUMNS
 
 /** Sortable columns of the reference report (no quota or balance). */
 export const REFERENCE_SORTABLE: readonly ReferenceReportSortKey[] = [
@@ -153,4 +149,26 @@ export function rememberReferenceRows(rows: readonly ReferenceReportRow[]) {
 
 export function rememberedReferenceRow(id: number): ReferenceReportRow | undefined {
   return seenReferenceRows.get(id)
+}
+
+/**
+ * Group headings for a report's passport list (the API sorts it by company for a reference, by
+ * reference for a company, like the returned list): whether a row starts a group, the group's
+ * name and its passport count over every page.
+ */
+export function listGroups(list: ReportPassports | null) {
+  const byReference = list?.group_by === 'reference'
+  const counts = new Map((list?.group_counts ?? []).map((c) => [c.id, c.count]))
+  const key = (p: CompanyPassport) => (byReference ? p.reference?.id : p.company?.id) ?? null
+  return {
+    startsAt: (index: number) => {
+      const rows = list?.data ?? []
+      return index === 0 || key(rows[index]!) !== key(rows[index - 1]!)
+    },
+    name: (p: CompanyPassport) =>
+      (byReference ? p.reference?.name : p.company?.name) ??
+      (byReference ? 'No reference' : 'No company'),
+    id: (p: CompanyPassport) => key(p) ?? 'none',
+    count: (p: CompanyPassport) => counts.get(key(p)) ?? 0,
+  }
 }

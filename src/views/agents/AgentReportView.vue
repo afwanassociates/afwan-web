@@ -150,6 +150,19 @@ const agentsMeta = computed(() => {
   return { current_page, last_page, per_page: perPage.value, total }
 })
 
+/** The Totals row: every agent (all pages) plus No agent, per column. */
+const tableTotals = computed(() => {
+  const r = report.value
+  if (!r) return null
+  const rows = [...r.agents, r.no_agent]
+  return {
+    current: rows.reduce((sum, row) => sum + row.current, 0),
+    buckets: Object.fromEntries(
+      BUCKETS.map((b) => [b, rows.reduce((sum, row) => sum + (row.buckets[b] ?? 0), 0)]),
+    ) as Record<AgentBucket, number>,
+  }
+})
+
 const pageAgents = computed(() => {
   const start = (agentsMeta.value.current_page - 1) * agentsMeta.value.per_page
   return (report.value?.agents ?? []).slice(start, start + agentsMeta.value.per_page)
@@ -222,124 +235,159 @@ const cellLink =
         </div>
       </div>
 
-      <section class="glass-card mt-6 overflow-x-auto p-4 sm:p-6" aria-label="Agents">
-        <table class="w-full text-left text-sm">
-          <thead class="border-b border-stroke text-xs tracking-wider text-muted uppercase">
-            <tr>
-              <th scope="col" class="py-3 pr-4 font-semibold">Agent</th>
-              <th scope="col" class="py-3 pr-4 font-semibold">RL No.</th>
-              <th scope="col" class="py-3 pr-4 text-right font-semibold">Now</th>
-              <th
-                v-for="b in BUCKETS"
-                :key="b"
-                scope="col"
-                class="py-3 pr-4 text-right font-semibold whitespace-nowrap"
+      <section class="glass-card mt-6 p-4 sm:p-6" aria-label="Agents">
+        <!-- Scrolls inside, so the column headers and the No agent row stay in view -->
+        <div class="max-h-[70vh] overflow-auto" data-table-scroll>
+          <table class="w-full text-left text-sm" data-agent-table>
+            <thead
+              class="sticky top-0 z-10 bg-white text-xs tracking-wider text-muted uppercase shadow-[inset_0_-1px_0_var(--color-stroke,#e2e8f0)]"
+            >
+              <tr>
+                <th scope="col" class="py-3 pr-4 font-semibold">Agent</th>
+                <th scope="col" class="py-3 pr-4 font-semibold">RL No.</th>
+                <th scope="col" class="py-3 pr-4 text-right font-semibold">Now</th>
+                <th
+                  v-for="b in BUCKETS"
+                  :key="b"
+                  scope="col"
+                  class="py-3 pr-4 text-right font-semibold whitespace-nowrap"
+                >
+                  {{ BUCKET_LABELS[b] }}
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-stroke">
+              <template v-for="a in pageAgents" :key="a.id">
+                <tr
+                  :class="{ 'bg-primary-50/60': selectedAgent === a.id }"
+                  :data-report-agent="a.id"
+                >
+                  <th scope="row" class="min-w-48 py-3 pr-4 text-left align-middle">
+                    <button
+                      type="button"
+                      class="block text-left font-semibold text-primary-900 hover:underline"
+                      data-report-open
+                      @click="show(a.id)"
+                    >
+                      {{ a.name }}
+                    </button>
+                    <span class="block text-xs font-normal text-muted">
+                      {{ a.code }}<template v-if="!a.is_active"> · inactive</template>
+                    </span>
+                    <span v-if="a.waiting_decision" class="block text-xs text-amber-800">
+                      {{ a.waiting_decision }} change(s) waiting for the Accounts Head
+                    </span>
+                  </th>
+                  <td class="py-3 pr-4 font-mono">{{ a.rl_number }}</td>
+                  <td class="py-3 pr-4 text-right">
+                    <button type="button" :class="cellLink" data-report-open @click="show(a.id)">
+                      {{ a.current }}
+                    </button>
+                  </td>
+                  <td v-for="b in BUCKETS" :key="b" class="py-3 pr-4 text-right">
+                    <button
+                      v-if="a.buckets[b]"
+                      type="button"
+                      :class="cellLink"
+                      data-report-open
+                      @click="show(a.id, b)"
+                    >
+                      {{ a.buckets[b] }}
+                    </button>
+                    <span v-else class="text-muted tabular-nums">0</span>
+                  </td>
+                </tr>
+                <tr v-if="selectedAgent === a.id" data-passports-row>
+                  <td :colspan="3 + BUCKETS.length" class="pb-4">
+                    <AgentPassportsPanel
+                      :agent="a.id"
+                      :bucket="selectedBucket"
+                      :agent-name="passportAgent?.name ?? null"
+                      :passports="passports"
+                      :error="passportsError"
+                      @close="hidePassports"
+                      @show-all-stages="show(a.id)"
+                    />
+                  </td>
+                </tr>
+              </template>
+              <tr
+                class="border-t-2 border-stroke"
+                :class="{ 'bg-primary-50/60': selectedAgent === 'none' }"
+                data-report-none
               >
-                {{ BUCKET_LABELS[b] }}
-              </th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-stroke">
-            <template v-for="a in pageAgents" :key="a.id">
-              <tr :class="{ 'bg-primary-50/60': selectedAgent === a.id }" :data-report-agent="a.id">
                 <th scope="row" class="min-w-48 py-3 pr-4 text-left align-middle">
                   <button
                     type="button"
-                    class="block text-left font-semibold text-primary-900 hover:underline"
+                    class="block text-left font-semibold text-slate-700 hover:underline"
                     data-report-open
-                    @click="show(a.id)"
+                    @click="show('none')"
                   >
-                    {{ a.name }}
+                    No agent
                   </button>
-                  <span class="block text-xs font-normal text-muted">
-                    {{ a.code }}<template v-if="!a.is_active"> · inactive</template>
-                  </span>
-                  <span v-if="a.waiting_decision" class="block text-xs text-amber-800">
-                    {{ a.waiting_decision }} change(s) waiting for the Accounts Head
-                  </span>
                 </th>
-                <td class="py-3 pr-4 font-mono">{{ a.rl_number }}</td>
+                <td class="py-3 pr-4">—</td>
                 <td class="py-3 pr-4 text-right">
-                  <button type="button" :class="cellLink" data-report-open @click="show(a.id)">
-                    {{ a.current }}
+                  <button type="button" :class="cellLink" data-report-open @click="show('none')">
+                    {{ report.no_agent.current }}
                   </button>
                 </td>
                 <td v-for="b in BUCKETS" :key="b" class="py-3 pr-4 text-right">
                   <button
-                    v-if="a.buckets[b]"
+                    v-if="report.no_agent.buckets[b]"
                     type="button"
                     :class="cellLink"
                     data-report-open
-                    @click="show(a.id, b)"
+                    @click="show('none', b)"
                   >
-                    {{ a.buckets[b] }}
+                    {{ report.no_agent.buckets[b] }}
                   </button>
                   <span v-else class="text-muted tabular-nums">0</span>
                 </td>
               </tr>
-              <tr v-if="selectedAgent === a.id" data-passports-row>
+              <tr v-if="selectedAgent === 'none'" data-passports-row>
                 <td :colspan="3 + BUCKETS.length" class="pb-4">
                   <AgentPassportsPanel
-                    :agent="a.id"
+                    :agent="'none'"
                     :bucket="selectedBucket"
                     :agent-name="passportAgent?.name ?? null"
                     :passports="passports"
                     :error="passportsError"
                     @close="hidePassports"
-                    @show-all-stages="show(a.id)"
+                    @show-all-stages="show('none')"
                   />
                 </td>
               </tr>
-            </template>
-            <tr
-              class="border-t-2 border-stroke"
-              :class="{ 'bg-primary-50/60': selectedAgent === 'none' }"
-              data-report-none
+            </tbody>
+            <tfoot
+              v-if="tableTotals"
+              class="sticky bottom-0 z-10 bg-primary-50 shadow-[inset_0_2px_0_var(--color-primary-200,#bfdbfe)]"
             >
-              <th scope="row" class="min-w-48 py-3 pr-4 text-left align-middle">
-                <button
-                  type="button"
-                  class="block text-left font-semibold text-slate-700 hover:underline"
-                  data-report-open
-                  @click="show('none')"
+              <tr class="font-semibold" data-agent-totals>
+                <th scope="row" class="py-3 pr-4 text-left text-ink">
+                  Totals
+                  <span class="block text-xs font-normal text-muted">
+                    All {{ report.agents.length }}
+                    {{ report.agents.length === 1 ? 'agent' : 'agents' }} + No agent
+                  </span>
+                </th>
+                <td class="py-3 pr-4" />
+                <td class="py-3 pr-4 text-right tabular-nums" data-total="current">
+                  {{ tableTotals.current }}
+                </td>
+                <td
+                  v-for="b in BUCKETS"
+                  :key="b"
+                  class="py-3 pr-4 text-right tabular-nums"
+                  :class="{ 'text-muted': !tableTotals.buckets[b] }"
+                  :data-total="b"
                 >
-                  No agent
-                </button>
-              </th>
-              <td class="py-3 pr-4">—</td>
-              <td class="py-3 pr-4 text-right">
-                <button type="button" :class="cellLink" data-report-open @click="show('none')">
-                  {{ report.no_agent.current }}
-                </button>
-              </td>
-              <td v-for="b in BUCKETS" :key="b" class="py-3 pr-4 text-right">
-                <button
-                  v-if="report.no_agent.buckets[b]"
-                  type="button"
-                  :class="cellLink"
-                  data-report-open
-                  @click="show('none', b)"
-                >
-                  {{ report.no_agent.buckets[b] }}
-                </button>
-                <span v-else class="text-muted tabular-nums">0</span>
-              </td>
-            </tr>
-            <tr v-if="selectedAgent === 'none'" data-passports-row>
-              <td :colspan="3 + BUCKETS.length" class="pb-4">
-                <AgentPassportsPanel
-                  :agent="'none'"
-                  :bucket="selectedBucket"
-                  :agent-name="passportAgent?.name ?? null"
-                  :passports="passports"
-                  :error="passportsError"
-                  @close="hidePassports"
-                  @show-all-stages="show('none')"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                  {{ tableTotals.buckets[b] }}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
         <p v-if="report.agents.length === 0" class="py-6 text-center text-muted">
           No recruitment agents yet.
         </p>

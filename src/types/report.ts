@@ -2,6 +2,7 @@
  * The company-wise and reference-wise reports (afwan-api /api/reports/...): every staff role.
  */
 
+import type { Paginated } from '@/types/auth'
 import type { LatestStatus, PassportEntry, ReferenceSummary, ReferenceType } from '@/types/passport'
 
 /** Passport counts of one company (or of all companies, in the totals row). */
@@ -103,6 +104,30 @@ export interface ReferenceReport {
 
 /** Columns the reference report may be sorted by. */
 export type ReferenceReportSortKey = 'name' | 'type' | keyof CompanyCounts
+
+/** A References report column whose passports can be listed (every count column). */
+export type ReferencePlace = keyof CompanyCounts
+/** A company or reference report column whose passports can be listed. */
+export type ReportPlace = ReferencePlace
+
+export interface ReferencePassportsParams {
+  page?: number
+  per_page?: number
+  /** Only the passports of this column (Medical pending, In process, …). */
+  place?: ReferencePlace
+  /** Only this company's passports. */
+  company_id?: number
+}
+
+/**
+ * The passports behind a report number, grouped like the returned list: a reference's
+ * by company, a company's by reference. group_counts: each group's passport count over every
+ * page (id null: no company / no reference), for its heading.
+ */
+export type ReportPassports = Paginated<CompanyPassport> & {
+  group_by?: 'company' | 'reference'
+  group_counts?: { id: number | null; count: number }[]
+}
 
 export interface ReferenceReportParams {
   /** Part of the reference name or phone. */

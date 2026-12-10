@@ -218,14 +218,13 @@ describe('Passport List ("Passport entered" only)', () => {
   })
 
   describe('columns', () => {
-    it('shows No. first, Passport name and Passport number as two columns, and no Medical column', async () => {
+    it('shows No. first, then the passport name with its number below in one cell, and no Medical column', async () => {
       await mountList()
 
       const headers = wrapper.findAll('thead th').map((th) => th.text().trim())
       expect(headers).toEqual([
         'No.',
-        'Passport name',
-        'Passport number',
+        'Passport',
         'Reference',
         'Company',
         'Received',
@@ -237,8 +236,11 @@ describe('Passport List ("Passport entered" only)', () => {
       expect(headers).not.toContain('Stage')
       expect(wrapper.find('[data-stage-badge]').exists()).toBe(false)
       const row = wrapper.get('tr[data-row]')
-      expect(row.get('[data-cell="passport_name"]').text()).toBe('KARIM UDDIN')
-      expect(row.get('[data-cell="passport_number"]').text()).toBe('NW5000001')
+      const passport = row.get('[data-cell="passport_name"]')
+      expect(passport.get('a').text()).toBe('KARIM UDDIN')
+      // The number on its own line under the name (no separate column).
+      expect(passport.get('span.block').text()).toBe('NW5000001')
+      expect(row.find('[data-cell="passport_number"]').exists()).toBe(false)
       expect(row.find('[data-status]').exists()).toBe(false) // no medical status badge
       // No scan UI in the list (only has_scan exists on list items).
       expect(wrapper.find('[data-scan-card], img, object').exists()).toBe(false)

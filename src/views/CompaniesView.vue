@@ -3,13 +3,21 @@ import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
+import ReportPassportsDialog from '@/components/reports/ReportPassportsDialog.vue'
 import { searchCompanies } from '@/api/companies'
 import { searchReferences } from '@/api/references'
-import { downloadCompanyReportCsv, fetchCompanyReport, fetchReportReferences } from '@/api/reports'
+import {
+  downloadCompanyReportCsv,
+  fetchAllCompanyPassports,
+  fetchCompanyPassports,
+  fetchCompanyReport,
+  fetchReportReferences,
+} from '@/api/reports'
 import { useToast } from '@/composables/useToast'
 import { usePageHeading } from '@/composables/usePageHeading'
 import {
-  COUNT_COLUMNS,
+  COMPANY_COUNT_COLUMNS as COUNT_COLUMNS,
+  SORTABLE,
   balanceClass,
   countClass,
   countryName,
@@ -23,7 +31,12 @@ import { canAccessArea } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth'
 import { useCountriesStore } from '@/stores/countries'
 import type { CompanySummary, ReferenceSummary } from '@/types/passport'
-import type { CompanyReport, CompanyReportParams, CompanyReportSortKey } from '@/types/report'
+import type {
+  CompanyReport,
+  CompanyReportParams,
+  CompanyReportSortKey,
+  ReportPlace,
+} from '@/types/report'
 
 /**
  * Companies: one row per company with its passport counts, quota and balance, plus a
@@ -108,7 +121,10 @@ const params = computed<CompanyReportParams>(() => {
     company_id: idFrom(route.query.company_id),
     reference_id: idFrom(route.query.reference_id),
     country_code: text(route.query.country) || defaultCountry.value || undefined,
-    sort: text(route.query.sort) || undefined,
+    // Only a column the page shows (an old ?sort=not_started link falls back to names).
+    sort: SORTABLE.includes(text(route.query.sort).replace(/^-/, '') as CompanyReportSortKey)
+      ? text(route.query.sort)
+      : undefined,
     page: page > 1 ? page : undefined,
   }
 })
@@ -270,9 +286,55 @@ const showingTo = computed(() =>
 
 const companyLink = (id: number) => ({ name: 'company-report', params: { id } })
 
+/* ---------- A number's passports (the dialog) ---------- */
+
+const shown = shallowRef<{
+  companyId: number | null
+  place: ReportPlace
+  title: string
+  key: string
+} | null>(null)
+const shownOpen = ref(false)
+
+/** Opens the passports behind a number (a company's, or every company's for totals). */
+function showPassports(companyId: number | null, name: string, place: ReportPlace, label: string) {
+  const reference = selectedReference.value ? ` · ${selectedReference.value.name}` : ''
+  shown.value = {
+    companyId,
+    place,
+    title: `${name} — ${label}${reference}`,
+    key: `${companyId ?? 'all'}-${place}-${JSON.stringify(params.value)}`,
+  }
+  shownOpen.value = true
+}
+
+/** One page of the shown number's passports, with the report's reference (and country) filter. */
+function loadShown(page: { page: number; per_page: number }) {
+  const s = shown.value!
+  const filters = {
+    ...page,
+    place: s.place === 'total' ? undefined : s.place,
+    reference_id: params.value.reference_id,
+  }
+  return s.companyId === null
+    ? fetchAllCompanyPassports({
+        ...filters,
+        country_code: params.value.country_code,
+        company_id: params.value.company_id,
+      })
+    : fetchCompanyPassports(s.companyId, filters)
+}
+
+const numberButton =
+  'rounded px-1 underline decoration-dotted underline-offset-4 hover:bg-primary-100 hover:text-primary-900 focus-visible:outline-2'
+/** Count headers wrap onto two lines ("Medical / pending"), so every column fits on screen. */
+const countTh = 'px-2 py-2 align-bottom font-semibold text-right'
+const countSortButton =
+  'ml-auto inline-flex max-w-[5.5rem] items-end justify-end gap-0.5 rounded text-right leading-tight uppercase tracking-wide hover:text-primary-800'
+const countTd = 'px-2 py-2 text-right tabular-nums'
+
 const inputClass =
   'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
-const th = 'px-3 py-3 font-semibold whitespace-nowrap'
 const sortButton =
   'inline-flex items-center gap-1 rounded uppercase tracking-wider hover:text-primary-800'
 </script>
@@ -414,14 +476,21 @@ const sortButton =
         </div>
 
         <div v-else :class="{ 'opacity-60 transition-opacity': isLoading }">
-          <div class="overflow-x-auto">
+          <!-- Scrolls inside, so the column headers and the totals stay in view -->
+          <div class="max-h-[70vh] overflow-auto" data-table-scroll>
             <table class="w-full text-left text-sm" data-report-table>
               <caption class="sr-only">
                 Companies with passport counts. Column headers sort the table.
               </caption>
-              <thead class="border-b border-stroke text-xs text-muted">
+              <thead
+                class="sticky top-0 z-10 bg-white text-xs text-muted shadow-[inset_0_-1px_0_var(--color-stroke,#e2e8f0)]"
+              >
                 <tr>
-                  <th scope="col" :class="th" :aria-sort="ariaSort('name')">
+                  <th
+                    scope="col"
+                    class="w-44 px-2 py-3 align-bottom font-semibold whitespace-nowrap"
+                    :aria-sort="ariaSort('name')"
+                  >
                     <button type="button" :class="sortButton" @click="sortBy('name')">
                       Company
                       <span aria-hidden="true">{{
@@ -429,8 +498,8 @@ const sortButton =
                       }}</span>
                     </button>
                   </th>
-                  <th scope="col" :class="[th, 'text-right']" :aria-sort="ariaSort('quota')">
-                    <button type="button" :class="sortButton" @click="sortBy('quota')">
+                  <th scope="col" :class="countTh" :aria-sort="ariaSort('quota')">
+                    <button type="button" :class="countSortButton" @click="sortBy('quota')">
                       Quota
                       <span aria-hidden="true">{{
                         sort.key === 'quota' ? (sort.desc ? '↓' : '↑') : ''
@@ -441,12 +510,12 @@ const sortButton =
                     v-for="col in COUNT_COLUMNS"
                     :key="col.key"
                     scope="col"
-                    :class="[th, 'text-right']"
+                    :class="countTh"
                     :aria-sort="ariaSort(col.key)"
                   >
                     <button
                       type="button"
-                      :class="sortButton"
+                      :class="countSortButton"
                       :data-sort="col.key"
                       @click="sortBy(col.key)"
                     >
@@ -456,10 +525,10 @@ const sortButton =
                       }}</span>
                     </button>
                   </th>
-                  <th scope="col" :class="[th, 'text-right']" :aria-sort="ariaSort('balance')">
+                  <th scope="col" :class="countTh" :aria-sort="ariaSort('balance')">
                     <button
                       type="button"
-                      :class="sortButton"
+                      :class="countSortButton"
                       data-sort="balance"
                       @click="sortBy('balance')"
                     >
@@ -475,15 +544,17 @@ const sortButton =
                 <tr
                   v-for="row in rows"
                   :key="row.id"
-                  class="cursor-pointer align-top hover:bg-primary-50/60"
+                  class="align-top hover:bg-primary-50/60"
                   :data-company-row="row.id"
-                  @click="router.push(companyLink(row.id))"
                 >
-                  <th scope="row" class="px-3 py-3 text-left font-semibold">
+                  <th
+                    scope="row"
+                    class="max-w-[11rem] px-2 py-2 text-left leading-snug font-semibold break-words"
+                  >
                     <RouterLink
                       :to="companyLink(row.id)"
                       class="text-primary-800 underline-offset-4 hover:underline"
-                      @click.stop
+                      data-company-link
                     >
                       {{ row.name }}
                     </RouterLink>
@@ -491,26 +562,28 @@ const sortButton =
                       {{ countryName(row.country_code) }}
                     </span>
                   </th>
-                  <td
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="row.quota ? 'text-ink' : 'text-slate-400'"
-                  >
+                  <td :class="[countTd, row.quota ? 'text-ink' : 'text-slate-400']">
                     {{ row.quota ?? '—' }}
                   </td>
                   <td
                     v-for="col in COUNT_COLUMNS"
                     :key="col.key"
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="countClass(col.key, row[col.key])"
+                    :class="[countTd, countClass(col.key, row[col.key])]"
                     :data-count="col.key"
                   >
-                    {{ row[col.key] }}
+                    <button
+                      v-if="row[col.key] > 0"
+                      type="button"
+                      :class="numberButton"
+                      :aria-label="`${row.name}: ${col.label} passports (${row[col.key]})`"
+                      data-show-passports
+                      @click="showPassports(row.id, row.name, col.key, col.label)"
+                    >
+                      {{ row[col.key] }}
+                    </button>
+                    <template v-else>0</template>
                   </td>
-                  <td
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="balanceClass(row.balance)"
-                    data-balance
-                  >
+                  <td :class="[countTd, balanceClass(row.balance)]" data-balance>
                     {{ formatBalance(row.balance) }}
                     <span v-if="row.balance !== null && row.balance < 0" class="sr-only">
                       (over quota)
@@ -518,38 +591,53 @@ const sortButton =
                   </td>
                 </tr>
               </tbody>
-              <tfoot v-if="report.totals" class="border-t-2 border-primary-200 bg-primary-50/70">
+              <tfoot
+                v-if="report.totals"
+                class="sticky bottom-0 z-10 bg-primary-50 shadow-[inset_0_2px_0_var(--color-primary-200,#bfdbfe)]"
+              >
                 <tr class="font-semibold" data-totals>
-                  <th scope="row" class="px-3 py-3 text-left text-ink">
+                  <th scope="row" class="max-w-[11rem] px-2 py-2 text-left text-ink">
                     Totals
                     <span class="block text-xs font-normal text-muted">
                       All {{ meta?.total ?? rows.length }}
                       {{ (meta?.total ?? rows.length) === 1 ? 'company' : 'companies' }}
                     </span>
                   </th>
-                  <td class="px-3 py-3 text-right text-ink tabular-nums" data-total="quota">
+                  <td :class="[countTd, 'text-ink']" data-total="quota">
                     {{ report.totals.quota ?? '—' }}
                   </td>
                   <td
                     v-for="col in COUNT_COLUMNS"
                     :key="col.key"
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="countClass(col.key, report.totals[col.key])"
+                    :class="[countTd, countClass(col.key, report.totals[col.key])]"
                     :data-total="col.key"
                   >
-                    {{ report.totals[col.key] }}
+                    <button
+                      v-if="report.totals[col.key] > 0"
+                      type="button"
+                      :class="numberButton"
+                      :aria-label="`All companies: ${col.label} passports (${report.totals[col.key]})`"
+                      data-show-passports
+                      @click="showPassports(null, 'All companies', col.key, col.label)"
+                    >
+                      {{ report.totals[col.key] }}
+                    </button>
+                    <template v-else>0</template>
                   </td>
-                  <td
-                    class="px-3 py-3 text-right tabular-nums"
-                    :class="balanceClass(report.totals.balance)"
-                    data-total="balance"
-                  >
+                  <td :class="[countTd, balanceClass(report.totals.balance)]" data-total="balance">
                     {{ formatBalance(report.totals.balance) }}
                   </td>
                 </tr>
               </tfoot>
             </table>
           </div>
+          <p class="mt-2 text-xs text-muted" data-count-note>
+            Each passport is counted once, where it is now: Medical pending + Medical fit (Calling
+            not done yet) + Calling done (waiting for Visa) + Visa done (waiting for BMET) + BMET
+            done (waiting for the flight) + Flight done (flown abroad) + Returned + Unfit, plus the
+            passports not sent to medical yet = Total. In process = Medical pending to Flight done.
+            Click a number to see its passports.
+          </p>
 
           <nav
             v-if="meta"
@@ -582,5 +670,13 @@ const sortButton =
         </div>
       </div>
     </section>
+
+    <ReportPassportsDialog
+      v-if="shown"
+      v-model:open="shownOpen"
+      :title="shown.title"
+      :fetch-page="loadShown"
+      :load-key="shown.key"
+    />
   </div>
 </template>

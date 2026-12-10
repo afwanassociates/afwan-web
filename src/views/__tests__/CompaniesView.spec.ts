@@ -6,7 +6,13 @@ import CompaniesView from '../CompaniesView.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import { searchCompanies } from '@/api/companies'
 import { searchReferences } from '@/api/references'
-import { downloadCompanyReportCsv, fetchCompanyReport, fetchReportReferences } from '@/api/reports'
+import {
+  downloadCompanyReportCsv,
+  fetchAllCompanyPassports,
+  fetchCompanyPassports,
+  fetchCompanyReport,
+  fetchReportReferences,
+} from '@/api/reports'
 import { fetchDefaults } from '@/api/countries'
 import { useAuthStore } from '@/stores/auth'
 import { httpError, makeUser } from '@/test/helpers'
@@ -17,6 +23,7 @@ vi.mock('@/api/reports', () => ({
   fetchCompanyReport: vi.fn(),
   downloadCompanyReportCsv: vi.fn(async () => 'company-report-10-10-2026.csv'),
   fetchCompanyPassports: vi.fn(),
+  fetchAllCompanyPassports: vi.fn(),
   fetchReportReferences: vi.fn(),
 }))
 vi.mock('@/api/companies', () => ({ searchCompanies: vi.fn(async () => []) }))
@@ -123,16 +130,20 @@ describe('CompaniesView', () => {
       'Company',
       'Quota',
       'Total',
+      'Medical pending',
       'Medical fit',
-      'Unfit',
-      'Calling',
-      'Visa',
-      'BMET',
+      'Calling done',
+      'Visa done',
+      'BMET done',
       'Flight done',
       'In process',
       'Returned',
+      'Unfit',
       'Balance',
     ])
+    expect(wrapper.get('[data-count-note]').text()).toContain('Each passport is counted once')
+    expect(wrapper.get('[data-report-table] thead').classes()).toContain('sticky')
+    expect(wrapper.get('[data-report-table] tfoot').classes()).toContain('sticky')
     expect(rowEl(1).text()).toContain('ABC Sdn Bhd')
     expect(rowEl(1).text()).toContain('Malaysia')
   })
@@ -419,10 +430,54 @@ describe('CompaniesView', () => {
     })
   })
 
-  it('opens the company page when a row is clicked', async () => {
+  it("lists the passports behind a number, or every company's from the totals", async () => {
+    const page = {
+      data: [],
+      links: { first: null, last: null, prev: null, next: null },
+      meta: { current_page: 1, last_page: 1, per_page: 15, total: 0, from: null, to: null },
+    }
+    vi.mocked(fetchCompanyPassports).mockResolvedValue(page)
+    vi.mocked(fetchAllCompanyPassports).mockResolvedValue(page)
     await mountAs('accounts')
 
-    await rowEl(2).trigger('click')
+    await rowEl(1).get('[data-count="calling_done"] [data-show-passports]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('companies')
+    expect(fetchCompanyPassports).toHaveBeenCalledWith(1, {
+      page: 1,
+      per_page: 15,
+      place: 'calling_done',
+      reference_id: undefined,
+    })
+    expect(wrapper.text()).toContain('ABC Sdn Bhd — Calling done')
+
+    await wrapper
+      .get('[data-totals] [data-total="in_process"] [data-show-passports]')
+      .trigger('click')
+    await flushPromises()
+    expect(fetchAllCompanyPassports).toHaveBeenCalledWith(
+      expect.objectContaining({ place: 'in_process', country_code: 'MY', page: 1 }),
+    )
+  })
+
+  it('has no Left over column, and an old sort by it falls back to names', async () => {
+    await mountAs('accounts', '/reports/companies?sort=not_started')
+
+    expect(wrapper.find('[data-sort="not_started"]').exists()).toBe(false)
+    expect(wrapper.find('[data-count="not_started"]').exists()).toBe(false)
+    expect(fetchCompanyReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: undefined }),
+    )
+  })
+
+  it('opens the company page from its name only', async () => {
+    await mountAs('accounts')
+
+    await rowEl(2).get('td').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('companies')
+
+    await rowEl(2).get('[data-company-link]').trigger('click')
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('company-report')

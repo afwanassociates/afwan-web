@@ -79,6 +79,15 @@ describe('Agent report', () => {
     expect(wrapper.text()).not.toContain('Counted')
     expect(wrapper.text()).not.toContain('Waiting approval')
     expect(wrapper.get('[data-report-agent="1"]').text()).toContain('4')
+    // The headers stay at the top and the No agent row at the bottom while the table scrolls.
+    expect(wrapper.get('[data-table-scroll]').classes()).toContain('overflow-auto')
+    expect(wrapper.get('[data-agent-table] thead').classes()).toContain('sticky')
+    // The Totals row (every agent + No agent) stays at the bottom.
+    expect(wrapper.get('[data-agent-table] tfoot').classes()).toContain('sticky')
+    const totals = wrapper.get('[data-agent-totals]')
+    const sum = [...REPORT.agents, REPORT.no_agent].reduce((n, row) => n + row.current, 0)
+    expect(totals.get('[data-total="current"]').text()).toBe(String(sum))
+    expect(totals.text()).toContain('+ No agent')
   })
 
   it('opens the passports right under the agent, pages them, and hides on Hide or a click elsewhere', async () => {

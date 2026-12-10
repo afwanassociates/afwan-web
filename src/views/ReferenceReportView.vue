@@ -3,11 +3,14 @@ import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
+import ReportPassportsDialog from '@/components/reports/ReportPassportsDialog.vue'
 import { searchCompanies } from '@/api/companies'
 import { searchReferences } from '@/api/references'
 import {
   downloadReferenceReportCsv,
+  fetchAllReferencePassports,
   fetchCompanyReport,
+  fetchReferencePassports,
   fetchReferenceReport,
   fetchReportReferences,
 } from '@/api/reports'
@@ -26,7 +29,12 @@ import { errorMessage } from '@/lib/errors'
 import { canAccessArea } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth'
 import type { CompanySummary, ReferenceSummary, ReferenceType } from '@/types/passport'
-import type { ReferenceReport, ReferenceReportParams, ReferenceReportSortKey } from '@/types/report'
+import type {
+  ReferencePlace,
+  ReferenceReport,
+  ReferenceReportParams,
+  ReferenceReportSortKey,
+} from '@/types/report'
 
 /**
  * References: one row per reference with its passport counts (the company report's columns,
@@ -231,6 +239,49 @@ const showingTo = computed(() =>
   meta.value ? Math.min(meta.value.current_page * meta.value.per_page, meta.value.total) : 0,
 )
 
+/* ---------- A number's passports (the dialog) ---------- */
+
+const shown = shallowRef<{
+  referenceId: number | null
+  place: ReferencePlace
+  title: string
+  key: string
+} | null>(null)
+const shownOpen = ref(false)
+
+/** Opens the passports behind a number (a reference's, or every reference's for totals). */
+function showPassports(
+  referenceId: number | null,
+  name: string,
+  place: ReferencePlace,
+  label: string,
+) {
+  const company = selectedCompany.value ? ` · ${selectedCompany.value.name}` : ''
+  shown.value = {
+    referenceId,
+    place,
+    title: `${name} — ${label}${company}`,
+    key: `${referenceId ?? 'all'}-${place}-${JSON.stringify(params.value)}`,
+  }
+  shownOpen.value = true
+}
+
+/** One page of the shown number's passports, with the report's company (and type) filter. */
+function loadShown(page: { page: number; per_page: number }) {
+  const s = shown.value!
+  const filters = {
+    ...page,
+    place: s.place === 'total' ? undefined : s.place,
+    company_id: params.value.company_id,
+  }
+  return s.referenceId === null
+    ? fetchAllReferencePassports({ ...filters, type: params.value.type })
+    : fetchReferencePassports(s.referenceId, filters)
+}
+
+const numberButton =
+  'rounded px-1 underline decoration-dotted underline-offset-4 hover:bg-primary-100 hover:text-primary-900 focus-visible:outline-2'
+
 const referenceLink = (id: number) => ({ name: 'reference-report-detail', params: { id } })
 
 const inputClass =
@@ -430,9 +481,8 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
                 <tr
                   v-for="row in rows"
                   :key="row.id"
-                  class="cursor-pointer align-top hover:bg-primary-50/60"
+                  class="align-top hover:bg-primary-50/60"
                   :data-reference-row="row.id"
-                  @click="router.push(referenceLink(row.id))"
                 >
                   <th
                     scope="row"
@@ -441,7 +491,7 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
                     <RouterLink
                       :to="referenceLink(row.id)"
                       class="text-primary-800 underline-offset-4 hover:underline"
-                      @click.stop
+                      data-reference-link
                     >
                       {{ row.name }}
                     </RouterLink>
@@ -458,7 +508,17 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
                     :class="[countTd, countClass(col.key, row[col.key])]"
                     :data-count="col.key"
                   >
-                    {{ row[col.key] }}
+                    <button
+                      v-if="row[col.key] > 0"
+                      type="button"
+                      :class="numberButton"
+                      :aria-label="`${row.name}: ${col.label} passports (${row[col.key]})`"
+                      data-show-passports
+                      @click="showPassports(row.id, row.name, col.key, col.label)"
+                    >
+                      {{ row[col.key] }}
+                    </button>
+                    <template v-else>0</template>
                   </td>
                 </tr>
               </tbody>
@@ -480,7 +540,17 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
                     :class="[countTd, countClass(col.key, report.totals[col.key])]"
                     :data-total="col.key"
                   >
-                    {{ report.totals[col.key] }}
+                    <button
+                      v-if="report.totals[col.key] > 0"
+                      type="button"
+                      :class="numberButton"
+                      :aria-label="`All references: ${col.label} passports (${report.totals[col.key]})`"
+                      data-show-passports
+                      @click="showPassports(null, 'All references', col.key, col.label)"
+                    >
+                      {{ report.totals[col.key] }}
+                    </button>
+                    <template v-else>0</template>
                   </td>
                 </tr>
               </tfoot>
@@ -525,5 +595,13 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
         </div>
       </div>
     </section>
+
+    <ReportPassportsDialog
+      v-if="shown"
+      v-model:open="shownOpen"
+      :title="shown.title"
+      :fetch-page="loadShown"
+      :load-key="shown.key"
+    />
   </div>
 </template>
