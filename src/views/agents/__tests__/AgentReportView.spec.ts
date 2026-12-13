@@ -66,7 +66,7 @@ describe('Agent report', () => {
       'RL No.',
       'Now',
       'No slip yet',
-      'Medical pending',
+      'Medical slip',
       'Fit',
       'Unfit',
       'Calling',

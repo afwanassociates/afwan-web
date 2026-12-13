@@ -367,7 +367,7 @@ describe('All Passports (read-only overview)', () => {
     const stageSelect = () => wrapper.get<HTMLSelectElement>('select[data-stage-filter]')
     const dateSelect = () => wrapper.get<HTMLSelectElement>('select[data-date-filter]')
 
-    it('lists every step: Entry list, Medical pending / fit / unfit, then Returned (no Completed)', async () => {
+    it('lists every step: Entry list, Ready for medical, Medical slip / fit / unfit, then Returned (no Completed)', async () => {
       await mountPage()
 
       expect(
@@ -377,7 +377,8 @@ describe('All Passports (read-only overview)', () => {
       ).toEqual([
         ['', 'All steps'],
         ['passport', 'Entry list'],
-        ['medical_pending', 'Medical pending'],
+        ['ready_for_medical', 'Ready for medical'],
+        ['medical_pending', 'Medical slip'],
         ['medical_fit', 'Medical fit'],
         ['medical_unfit', 'Medical unfit'],
         ['returned', 'Returned'],
@@ -387,6 +388,25 @@ describe('All Passports (read-only overview)', () => {
           .findAll('option')
           .map((o) => o.text()),
       ).toEqual(['Any time', 'Today', 'This week', 'This month', 'Custom range'])
+    })
+
+    it('Entry list has only passports with no approved agent; Ready for medical the approved ones', async () => {
+      await mountPage()
+
+      await stageSelect().setValue('passport')
+      await flushPromises()
+      expect(lastFilters()).toEqual(
+        expect.objectContaining({ stage: 'passport', recruitment_agent_id: 'none' }),
+      )
+      expect(lastFilters()).not.toHaveProperty('agent_status')
+
+      await stageSelect().setValue('ready_for_medical')
+      await flushPromises()
+      expect(router.currentRoute.value.query.stage).toBe('ready_for_medical')
+      expect(lastFilters()).toEqual(
+        expect.objectContaining({ stage: 'passport', agent_status: 'approved' }),
+      )
+      expect(lastFilters()).not.toHaveProperty('recruitment_agent_id')
     })
 
     it('Returned lists only the returned passports (returned=1, no stage)', async () => {

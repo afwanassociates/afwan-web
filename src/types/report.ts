@@ -11,8 +11,10 @@ export interface CompanyCounts {
   medical_fit: number
   medical_unfit: number
   medical_pending: number
-  /** No medical slip date yet. */
+  /** Left over: no medical slip yet and no approved recruitment agent (Waiting for Agent). */
   not_started: number
+  /** No medical slip yet, agent approved (the Passport List's Ready for Medical tab). */
+  ready_for_medical: number
   calling_done: number
   visa_done: number
   bmet_done: number
@@ -22,6 +24,9 @@ export interface CompanyCounts {
   /** Handed back to the owner (counted in the steps it reached, not in process). */
   returned: number
 }
+
+/** The dashboard's counts (GET /reports/summary): no Ready for medical split. */
+export type SummaryCounts = Omit<CompanyCounts, 'ready_for_medical'>
 
 /** One row of GET /reports/companies. */
 export interface CompanyReportRow extends CompanyCounts {

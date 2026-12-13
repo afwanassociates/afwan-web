@@ -557,11 +557,12 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
             </table>
           </div>
           <p class="mt-2 text-xs text-muted" data-count-note>
-            Each passport is counted once, where it is now: Left over (not sent to medical yet) +
-            Medical pending + Medical fit (Calling not done yet) + Calling done (waiting for Visa) +
-            Visa done (waiting for BMET) + BMET done (waiting for the flight) + Flight done (flown
-            abroad) + Unfit + Returned = Total. In process = Medical pending to Flight done (the
-            Left over, Unfit and Returned are not in it).
+            Each passport is counted once, where it is now: Left over (waiting for an agent) + Ready
+            for medical (agent approved, not sent to medical yet) + Medical slip + Medical fit
+            (Calling not done yet) + Calling done (waiting for Visa) + Visa done (waiting for BMET)
+            + BMET done (waiting for the flight) + Flight done (flown abroad) + Unfit + Returned =
+            Total. In process = Medical slip to Flight done (the Left over, Ready for medical, Unfit
+            and Returned are not in it).
           </p>
 
           <nav

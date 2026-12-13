@@ -83,7 +83,7 @@ const MINI_COUNTS = COUNT_COLUMNS
 
 /* ---------- The list's column filter (in the URL) ---------- */
 
-/** ?place= (a column: Medical pending, In process, …) narrows the passports. */
+/** ?place= (a column: Medical slip, In process, …) narrows the passports. */
 const place = computed<ReportPlace | undefined>(() => {
   const value = String(route.query.place ?? '')
   return MINI_COUNTS.some((c) => c.key === value && c.key !== 'total')

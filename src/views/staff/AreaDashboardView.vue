@@ -7,7 +7,7 @@ import { activePassportCount } from '@/lib/companyReport'
 import { errorMessage } from '@/lib/errors'
 import { can } from '@/lib/permissions'
 import type { FinanceSummary } from '@/types/accounts'
-import type { CompanyCounts } from '@/types/report'
+import type { SummaryCounts } from '@/types/report'
 
 /* ---------- Accounts summary (Settings → Permissions: Accounts summary): first ---------- */
 
@@ -30,7 +30,7 @@ loadFinance()
 /* ---------- Passport summary cards (same counts as the company report) ---------- */
 
 /** The counts sent by the API, plus every passport with the returned ones (the API's total). */
-type SummaryKey = keyof CompanyCounts | 'with_returned'
+type SummaryKey = keyof SummaryCounts | 'with_returned'
 
 /**
  * One card per count, each with its own colour: a white card with a thin border and a thick
@@ -88,13 +88,13 @@ const SUMMARY_CARDS: { key: SummaryKey; label: string; tone: string }[] = [
   },
 ]
 
-const summary = ref<CompanyCounts | null>(null)
+const summary = ref<SummaryCounts | null>(null)
 
 /** 65000 → "65,000" (lakh grouping, as the money amounts). */
 const formatCount = (value: number) => value.toLocaleString('en-IN')
 
 /** Total leaves returned passports out; Total with returned is the API's total (every passport). */
-const count = (c: CompanyCounts, key: SummaryKey) =>
+const count = (c: SummaryCounts, key: SummaryKey) =>
   key === 'total' ? activePassportCount(c) : key === 'with_returned' ? c.total : c[key]
 const summaryError = ref<string | null>(null)
 const isSummaryLoading = ref(false)

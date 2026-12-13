@@ -34,17 +34,23 @@ const props = defineProps<{
     cancelReason?: string | null
     signatures: string[]
   } | null
+  /**
+   * Show an entry that is not approved yet (for the approver to read), marked as a draft and
+   * without the Print button.
+   */
+  preview?: boolean
 }>()
 
 /** The phone in the company details may still be a [placeholder]: left off the letterhead. */
 const phone = company.phone.startsWith('[') ? null : company.phone
 
 /** Only an approved entry prints (user, 2026-12-06): one waiting or returned is blocked. */
-const blocked = computed(() => {
+const unapproved = computed(() => {
   const status = props.doc?.status
   if (!status || status === 'approved' || status === 'cancelled') return null
   return status === 'pending' ? 'is waiting for approval' : 'was returned for correction'
 })
+const blocked = computed(() => (props.preview ? null : unapproved.value))
 
 /** "Prepared by A · Approved by B on 05-12-2026". */
 const people = computed(() => {
@@ -71,8 +77,9 @@ function print() {
   <main id="main-content" class="min-h-screen bg-slate-100 py-6 print:bg-white print:py-0">
     <!-- Screen only -->
     <div class="mx-auto mb-4 flex max-w-3xl justify-end gap-2 px-4 print:hidden">
+      <slot name="actions" />
       <button
-        v-if="doc && !blocked"
+        v-if="doc && !unapproved"
         type="button"
         class="btn btn-primary text-sm"
         data-print
@@ -129,6 +136,14 @@ function print() {
           >
         </p>
       </template>
+
+      <p
+        v-if="unapproved"
+        class="mb-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-semibold text-amber-900 print:hidden"
+        data-draft
+      >
+        DRAFT — {{ doc.number }} {{ unapproved }}. It prints once approved.
+      </p>
 
       <!-- Letterhead -->
       <header class="flex items-start justify-between gap-6 border-b-2 border-primary-900 pb-4">

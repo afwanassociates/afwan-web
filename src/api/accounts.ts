@@ -47,6 +47,15 @@ import type {
   CashTransferPayload,
   CashTransferTotals,
   TransferDirection,
+  ClearanceDetail,
+  ClearanceSummary,
+  MoveLinePayload,
+  PartySettlement,
+  PaymentMove,
+  StepAmounts,
+  StepDues,
+  StepRate,
+  StepDuesParams,
 } from '@/types/accounts'
 
 /** Accounts area: accounts, admin and super_admin. Deleting is admin-only (403 otherwise). */
@@ -566,4 +575,92 @@ export async function saveReferenceRate(
     update_existing: updateExisting,
   })
   return data
+}
+
+/** Every reference's passport step payment (Party Rates, user 2026-12-10). */
+export async function fetchStepRates(): Promise<StepRate[]> {
+  const { data } = await api.get<{ data: StepRate[] }>('/api/payment-report/step-rates')
+  return data.data
+}
+
+/**
+ * Set a reference's passport step payment, for all its companies (null removes it: the whole
+ * price is due at once). With updateExisting, its passports already returned take the new charge.
+ */
+export async function saveStepRates(
+  partyId: number,
+  steps: StepAmounts | null,
+  updateExisting: boolean,
+): Promise<{ returned: number }> {
+  const { data } = await api.put<{ returned: number }>('/api/payment-report/step-rates', {
+    party_id: partyId,
+    steps,
+    update_existing: updateExisting,
+  })
+  return data
+}
+
+/** Step payments by reference and company (user, 2026-12-10, the agent sheet). */
+export async function fetchStepDues(params: StepDuesParams = {}): Promise<StepDues> {
+  const { data } = await api.get<StepDues>('/api/payment-report/steps', { params })
+  return data
+}
+
+/* ---------- Settling a party's passports (user, 2026-12-10) ---------- */
+
+/** The party's passports with their money, its payment moves and clearances. */
+export async function fetchPartySettlement(partyId: number): Promise<PartySettlement> {
+  const { data } = await api.get<PartySettlement>(`${BASE}/parties/${partyId}/settlement`)
+  return data
+}
+
+/** Move paid money between the party's passports (pending until approved). */
+export async function createPaymentMove(
+  partyId: number,
+  payload: { date: string; note: string | null; lines: MoveLinePayload[] },
+): Promise<PaymentMove> {
+  const { data } = await api.post<{ data: PaymentMove }>(
+    `${BASE}/parties/${partyId}/payment-moves`,
+    payload,
+  )
+  return data.data
+}
+
+export async function deletePaymentMove(id: number): Promise<void> {
+  await api.delete(`${BASE}/payment-moves/${id}`)
+}
+
+export async function fetchPaymentMove(id: number): Promise<PaymentMove> {
+  const { data } = await api.get<{ data: PaymentMove }>(`${BASE}/payment-moves/${id}`)
+  return data.data
+}
+
+/** Clear passports, with the money moved to pay them off (pending until approved). */
+export async function createClearance(
+  partyId: number,
+  payload: { date: string; note: string | null; passport_ids: number[]; moves: MoveLinePayload[] },
+): Promise<ClearanceSummary> {
+  const { data } = await api.post<{ data: ClearanceSummary }>(
+    `${BASE}/parties/${partyId}/clearances`,
+    payload,
+  )
+  return data.data
+}
+
+export async function deleteClearance(id: number): Promise<void> {
+  await api.delete(`${BASE}/clearances/${id}`)
+}
+
+export async function fetchClearance(id: number): Promise<ClearanceDetail> {
+  const { data } = await api.get<{ data: ClearanceDetail }>(`${BASE}/clearances/${id}`)
+  return data.data
+}
+
+/** The super admin cancels an approved payment move or clearance. */
+export async function cancelSettlementEntry(
+  type: 'payment-moves' | 'clearances',
+  id: number,
+  reason: string,
+): Promise<void> {
+  await api.post(`${BASE}/approvals/${type}/${id}/cancel`, { reason })
 }

@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import ListPager from '@/components/accounts/ListPager.vue'
 import PartyRateDialog from '@/components/accounts/PartyRateDialog.vue'
 import StandardRateDialog from '@/components/accounts/StandardRateDialog.vue'
-import { fetchPassportRates } from '@/api/accounts'
+import StepRatesPanel from '@/components/accounts/StepRatesPanel.vue'
+import { fetchPassportRates, fetchStepRates } from '@/api/accounts'
 import { usePageHeading } from '@/composables/usePageHeading'
 import { usePerPage } from '@/composables/usePerPage'
 import { formatMoney } from '@/lib/accounts'
@@ -13,17 +14,20 @@ import { errorMessage } from '@/lib/errors'
 import type { PassportRates } from '@/types/accounts'
 
 /**
- * Party Rates (the accounts head only): every passport price, in two tabs.
+ * Party Rates (the accounts head only): every passport price, in three tabs.
  *
  * - Reference / party rates: a party's own price per passport for a company, used instead of
  *   the company's standard rate. Add, change or remove one.
  * - Company standard rates: each company's price per passport, paid by every party without
  *   its own rate. Add, change or remove one.
+ * - Step payments (user, 2026-12-10), apart from the price: what a party pays per passport as
+ *   each step is done (Fit, Calling, Visa; Flight the rest). StepRatesPanel.
  *
  * Saving a rate prices the passports of that scope that have no price; "Also change existing
  * passports" re-prices the others (never a special price). The tab lives in the URL (?tab=).
  */
-type Tab = 'party' | 'standard'
+type Tab = 'party' | 'standard' | 'steps'
+const TABS: Tab[] = ['party', 'standard', 'steps']
 type Company = PassportRates['companies'][number]
 type PartyRate = PassportRates['references'][number]
 
@@ -35,9 +39,11 @@ usePageHeading(() => HEADING)
 
 const route = useRoute()
 const router = useRouter()
-const ids = { tabs: useId(), party: useId(), standard: useId() }
+const ids = { tabs: useId(), party: useId(), standard: useId(), steps: useId() }
 
-const tab = computed<Tab>(() => (route.query.tab === 'standard' ? 'standard' : 'party'))
+const tab = computed<Tab>(() =>
+  TABS.includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'party',
+)
 function setTab(value: Tab) {
   router.replace({
     query: { ...route.query, tab: value === 'party' ? undefined : value, page: undefined },
@@ -47,11 +53,15 @@ function setTab(value: Tab) {
 function onTabKey(event: KeyboardEvent) {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
   event.preventDefault()
-  setTab(tab.value === 'party' ? 'standard' : 'party')
-  document.getElementById(`${ids.tabs}-${tab.value === 'party' ? 'standard' : 'party'}`)?.focus()
+  const step = event.key === 'ArrowRight' ? 1 : TABS.length - 1
+  const next = TABS[(TABS.indexOf(tab.value) + step) % TABS.length]!
+  setTab(next)
+  document.getElementById(`${ids.tabs}-${next}`)?.focus()
 }
 
 const rates = shallowRef<PassportRates | null>(null)
+/** How many parties have step payments (the panel says once loaded). */
+const stepCount = ref<number | null>(null)
 const loadError = ref<string | null>(null)
 
 async function load() {
@@ -63,6 +73,9 @@ async function load() {
   }
 }
 load()
+fetchStepRates()
+  .then((list) => (stepCount.value = list.length))
+  .catch(() => {})
 
 const unpriced = computed(() =>
   (rates.value?.companies ?? []).reduce((sum, c) => sum + c.no_price, 0),
@@ -202,9 +215,9 @@ const countClass = (active: boolean) =>
         the party's rate) and they get it.
       </p>
 
-      <!-- Tabs: a full-width two-part switch -->
+      <!-- Tabs: a full-width three-part switch -->
       <div
-        class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-slate-200"
+        class="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-slate-200"
         role="tablist"
         aria-label="Rates"
         data-tabs
@@ -239,7 +252,34 @@ const countClass = (active: boolean) =>
           Company standard rates
           <span :class="countClass(tab === 'standard')">{{ rates ? withRate : '–' }}</span>
         </button>
+        <button
+          :id="`${ids.tabs}-steps`"
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'steps' ? 'true' : 'false'"
+          :aria-controls="ids.steps"
+          :tabindex="tab === 'steps' ? 0 : -1"
+          :class="tabClass(tab === 'steps')"
+          data-tab="steps"
+          @click="setTab('steps')"
+          @keydown="onTabKey"
+        >
+          Passport step payment
+          <span :class="countClass(tab === 'steps')">{{ stepCount ?? '–' }}</span>
+        </button>
       </div>
+
+      <!-- Tab 3: step payments (apart from the price) -->
+      <section
+        v-if="tab === 'steps'"
+        :id="ids.steps"
+        role="tabpanel"
+        :aria-labelledby="`${ids.tabs}-steps`"
+        class="glass-card mt-4 p-4 sm:p-6"
+        data-panel="steps"
+      >
+        <StepRatesPanel @count="stepCount = $event" />
+      </section>
 
       <!-- Tab 1: reference / party rates -->
       <section
@@ -371,7 +411,7 @@ const countClass = (active: boolean) =>
 
       <!-- Tab 2: company standard rates -->
       <section
-        v-else
+        v-else-if="tab === 'standard'"
         :id="ids.standard"
         role="tabpanel"
         :aria-labelledby="`${ids.tabs}-standard`"

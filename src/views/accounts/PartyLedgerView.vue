@@ -7,6 +7,7 @@ import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import PartyTransactionDialog from '@/components/accounts/PartyTransactionDialog.vue'
 import PartyPassportsCard from '@/components/accounts/PartyPassportsCard.vue'
+import PartySettlementCard from '@/components/accounts/PartySettlementCard.vue'
 import { deletePartyTransaction, fetchPartyLedger } from '@/api/accounts'
 import { useApprovalActions } from '@/composables/useApprovalActions'
 import { useToast } from '@/composables/useToast'
@@ -541,6 +542,11 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
       </section>
 
       <PartyPassportsCard v-if="party && !isOwner" :party-id="party.id" :version="loadCount" />
+      <PartySettlementCard
+        v-if="party && !isOwner && can('accounts.parties')"
+        :party-id="party.id"
+        :version="loadCount"
+      />
 
       <ReturnReasonDialog
         v-model:open="actions.returnOpen.value"

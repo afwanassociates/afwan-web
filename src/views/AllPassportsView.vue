@@ -95,9 +95,9 @@ const dateToId = useId()
 const workflow = useWorkflowStore()
 
 /**
- * The Step filter: every step in order, the Entry list, Medical split into pending / fit /
- * unfit, the record steps (Calling, Visa, …), then Returned. No "Completed": Flight is the
- * last step.
+ * The Step filter: every step in order, the Entry list (no approved agent yet), Ready for
+ * medical (agent approved, no medical slip yet), Medical split into pending / fit / unfit, the
+ * record steps (Calling, Visa, …), then Returned. No "Completed": Flight is the last step.
  */
 const stageOptions = computed(() => [
   ...[...(workflow.summary?.steps ?? [])]
@@ -105,10 +105,13 @@ const stageOptions = computed(() => [
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .flatMap((s) =>
       s.key === 'passport'
-        ? [{ value: 'passport', label: 'Entry list' }]
+        ? [
+            { value: 'passport', label: 'Entry list' },
+            { value: 'ready_for_medical', label: 'Ready for medical' },
+          ]
         : s.key === 'medical'
           ? [
-              { value: 'medical_pending', label: 'Medical pending' },
+              { value: 'medical_pending', label: 'Medical slip' },
               { value: 'medical_fit', label: 'Medical fit' },
               { value: 'medical_unfit', label: 'Medical unfit' },
             ]
@@ -118,9 +121,18 @@ const stageOptions = computed(() => [
 ])
 
 /** The API filters for a Step choice (?stage= in the address). */
-function stepParams(step: string): Pick<PassportFilters, 'stage' | 'stage_status' | 'returned'> {
+function stepParams(
+  step: string,
+): Pick<
+  PassportFilters,
+  'stage' | 'stage_status' | 'returned' | 'recruitment_agent_id' | 'agent_status'
+> {
   if (!step) return {}
   if (step === 'returned') return { returned: 1 }
+  // Entry list: not sent to medical and no approved agent (the Passport List's Waiting for
+  // Agent); Ready for medical: agent approved, no medical slip yet.
+  if (step === 'passport') return { stage: 'passport', recruitment_agent_id: 'none' }
+  if (step === 'ready_for_medical') return { stage: 'passport', agent_status: 'approved' }
   const medical = /^medical_(pending|fit|unfit)$/.exec(step)
   if (medical) return { stage: 'medical', stage_status: medical[1] }
   return { stage: step }

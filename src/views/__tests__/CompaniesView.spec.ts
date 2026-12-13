@@ -50,6 +50,7 @@ function row(overrides: Partial<CompanyReportRow>): CompanyReportRow {
     medical_unfit: 1,
     medical_pending: 0,
     not_started: 0,
+    ready_for_medical: 0,
     calling_done: 2,
     visa_done: 1,
     bmet_done: 0,
@@ -76,6 +77,7 @@ const REPORT: CompanyReport = {
     medical_unfit: 3,
     medical_pending: 0,
     not_started: 0,
+    ready_for_medical: 0,
     calling_done: 6,
     visa_done: 3,
     bmet_done: 0,
@@ -130,7 +132,7 @@ describe('CompaniesView', () => {
       'Company',
       'Quota',
       'Total',
-      'Medical pending',
+      'Medical slip',
       'Medical fit',
       'Calling done',
       'Visa done',
@@ -460,11 +462,12 @@ describe('CompaniesView', () => {
     )
   })
 
-  it('has no Left over column, and an old sort by it falls back to names', async () => {
+  it('has no Left over or Ready for medical column, and an old sort by it falls back to names', async () => {
     await mountAs('accounts', '/reports/companies?sort=not_started')
 
     expect(wrapper.find('[data-sort="not_started"]').exists()).toBe(false)
     expect(wrapper.find('[data-count="not_started"]').exists()).toBe(false)
+    expect(wrapper.find('[data-count="ready_for_medical"]').exists()).toBe(false)
     expect(fetchCompanyReport).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort: undefined }),
     )

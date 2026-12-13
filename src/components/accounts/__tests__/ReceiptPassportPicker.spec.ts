@@ -189,4 +189,34 @@ describe('ReceiptPassportPicker', () => {
     expect(selection()[1]!.amount).toBe('50000.00')
     expect(wrapper.get('[data-over-due]').text()).toContain('More than the ticked passports owe')
   })
+
+  it('takes only what is due now from a passport with steps to come, never a full payment', async () => {
+    // Step payments: price 8,00,000; Fit done, so 1,00,000 is due now.
+    const selection = await mountPicker(undefined, [
+      passport(25, {
+        stage: 'Calling',
+        price: 800000,
+        price_source: 'reference',
+        due: 100000,
+        due_total: 800000,
+        step: 'Fit',
+      }),
+    ])
+    expect(wrapper.get('[data-passport="25"] [data-due-now]').text()).toBe(
+      'Due now ৳ 1,00,000.00 · Fit',
+    )
+    expect(wrapper.find('[data-passport="21"] [data-due-now]').exists()).toBe(false)
+
+    await box(21).setValue(true)
+    await wrapper.get('[data-full]').setValue(true)
+    expect(selection()[1]!.fullPayment).toBe(true)
+
+    // Ticking #25 turns it back into a part payment of what is due now.
+    await box(25).setValue(true)
+    await flushPromises()
+    expect(selection()[1]!.fullPayment).toBe(false)
+    expect((wrapper.get('[data-full]').element as HTMLInputElement).disabled).toBe(true)
+    expect(wrapper.find('[data-steps-to-come]').exists()).toBe(true)
+    expect(selection()[1]!.amount).toBe('145000.00')
+  })
 })

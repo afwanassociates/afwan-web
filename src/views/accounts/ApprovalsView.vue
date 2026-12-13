@@ -48,6 +48,8 @@ const TYPES: { value: ApprovalType; label: string }[] = [
   { value: 'cash-transfers', label: 'Deposit / withdrawal' },
   { value: 'party-transactions', label: 'Ledger entries' },
   { value: 'owner-loan-bills', label: 'Owner loan bills' },
+  { value: 'payment-moves', label: 'Payment moves' },
+  { value: 'clearances', label: 'Party clearances' },
 ]
 
 /** Where each entry type is edited (searched by its number). */
@@ -57,7 +59,13 @@ const PAGES: Record<ApprovalType, string> = {
   'cash-transfers': 'accounts-cash-transfers',
   'party-transactions': 'accounts-party-ledger',
   'owner-loan-bills': 'accounts-owner-loans',
+  'payment-moves': 'settlement-move',
+  clearances: 'settlement-clearance',
 }
+
+/** A payment move or clearance opens its own page (for approvers and admins too). */
+const isSettlement = (item: ApprovalItem) =>
+  item.type === 'payment-moves' || item.type === 'clearances'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 /** The tab shown without ?status: approvers start on the queue, the team on what to fix. */
@@ -161,6 +169,7 @@ async function viewCopy(item: ApprovalItem) {
 function openLink(item: ApprovalItem) {
   // Owner loan bills are fixed on the Owner loans page.
   if (item.owner_loan) return { name: 'accounts-owner-loans' }
+  if (isSettlement(item)) return { name: PAGES[item.type], params: { id: item.id } }
   return item.type === 'party-transactions'
     ? { name: PAGES[item.type], params: { id: item.party_id } }
     : { name: PAGES[item.type], query: { q: item.reference } }
@@ -304,7 +313,7 @@ const actionClass =
                 <td :class="TABLE_TD">
                   <span class="font-semibold">{{ item.kind }}</span>
                   <RouterLink
-                    v-if="canOpenEntries"
+                    v-if="canOpenEntries || isSettlement(item)"
                     :to="openLink(item)"
                     class="block font-mono text-xs text-primary-800 underline-offset-4 hover:underline"
                   >

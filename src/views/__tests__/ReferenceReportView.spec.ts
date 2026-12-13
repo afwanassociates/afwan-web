@@ -35,6 +35,7 @@ const COUNTS: CompanyCounts = {
   medical_unfit: 1,
   medical_pending: 0,
   not_started: 1,
+  ready_for_medical: 0,
   calling_done: 2,
   visa_done: 1,
   bmet_done: 1,
@@ -132,7 +133,8 @@ describe('Reference report', () => {
       'Reference',
       'Total',
       'Left over',
-      'Medical pending',
+      'Ready for medical',
+      'Medical slip',
       'Medical fit',
       'Calling done',
       'Visa done',
@@ -154,15 +156,22 @@ describe('Reference report', () => {
     expect(wrapper.get('[data-totals]').text()).toContain('All 2 references')
   })
 
-  it('shows the passports left over (not sent to medical yet) and medical pending', async () => {
+  it('shows the passports left over (waiting for an agent), ready for medical and medical pending', async () => {
     vi.mocked(fetchReferenceReport).mockResolvedValue({
       ...REPORT,
-      data: [row({ id: 1, not_started: 5, medical_pending: 3 }), row({ id: 2, name: 'Sea Star' })],
-      totals: { ...REPORT.totals, not_started: 6, medical_pending: 3 },
+      data: [
+        row({ id: 1, not_started: 5, ready_for_medical: 4, medical_pending: 3 }),
+        row({ id: 2, name: 'Sea Star' }),
+      ],
+      totals: { ...REPORT.totals, not_started: 6, ready_for_medical: 4, medical_pending: 3 },
     })
     await mountAs('accounts')
 
     expect(wrapper.get('[data-reference-row="1"] [data-count="not_started"]').text()).toBe('5')
+    expect(wrapper.get('[data-reference-row="1"] [data-count="ready_for_medical"]').text()).toBe(
+      '4',
+    )
+    expect(wrapper.get('[data-totals] [data-total="ready_for_medical"]').text()).toBe('4')
     expect(wrapper.get('[data-reference-row="1"] [data-count="medical_pending"]').text()).toBe('3')
     expect(wrapper.get('[data-totals] [data-total="not_started"]').text()).toBe('6')
 
@@ -195,7 +204,7 @@ describe('Reference report', () => {
       company_id: 5,
     })
     const dialog = wrapper.get('[data-place-passports]')
-    expect(wrapper.text()).toContain('Abdul Karim — Medical pending')
+    expect(wrapper.text()).toContain('Abdul Karim — Medical slip')
     expect(dialog.text()).toContain('Passport 1')
     expect(dialog.get('[data-group="5"]').text()).toContain('Gulf Star')
     expect(dialog.get('[data-showing]').text()).toBe('Showing 1–1 of 2')

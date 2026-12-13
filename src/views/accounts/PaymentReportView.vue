@@ -442,8 +442,24 @@ usePageHeading(() => HEADING)
         >
           after {{ formatMoney(summary.returned_credit) }} credit for returned passports
         </dd>
+        <dd
+          v-if="summary && summary.due_now != null"
+          class="mt-0.5 text-xs font-semibold text-red-700"
+          data-summary-due-now
+        >
+          Due now (steps done): {{ formatMoney(summary.due_now) }}
+        </dd>
       </div>
     </dl>
+    <p class="mt-3 text-sm">
+      <RouterLink
+        :to="{ name: 'payment-report-steps' }"
+        class="font-semibold text-primary-700 underline-offset-4 hover:underline"
+        data-steps-link
+        >Passport Step Payment Report →</RouterLink
+      >
+      <span class="text-muted"> Fit, Calling, Visa and Flight: passports, paid and due.</span>
+    </p>
     <p
       v-if="summary && summary.no_price > 0"
       class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
@@ -696,6 +712,13 @@ usePageHeading(() => HEADING)
                     >
                       {{ dueText(group.due) }}
                     </dd>
+                    <dd
+                      v-if="group.due_now != null && group.due_now !== group.due"
+                      class="text-xs font-semibold text-red-700"
+                      data-reference-due-now
+                    >
+                      Due now {{ formatMoney(group.due_now) }}
+                    </dd>
                   </div>
                 </dl>
               </div>
@@ -850,6 +873,17 @@ usePageHeading(() => HEADING)
                                       {{ p.passport_number
                                       }}<template v-if="p.stage"> · {{ p.stage }}</template>
                                     </span>
+                                    <RouterLink
+                                      v-if="p.cleared"
+                                      :to="{
+                                        name: 'settlement-clearance',
+                                        params: { id: p.cleared.id },
+                                      }"
+                                      target="_blank"
+                                      class="mt-1 inline-block rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-900 ring-1 ring-green-300 underline-offset-4 hover:underline"
+                                      data-cleared
+                                      >Cleared · {{ p.cleared.clearance_no }}</RouterLink
+                                    >
                                   </td>
                                   <td
                                     :class="[td, 'text-right whitespace-nowrap']"
@@ -866,12 +900,20 @@ usePageHeading(() => HEADING)
                                       <span class="block text-xs text-muted">
                                         {{
                                           p.is_returned
-                                            ? 'Returned: no price due'
+                                            ? p.return_charge
+                                              ? `Returned: return charge ${formatMoney(p.return_charge)}`
+                                              : 'Returned: no price due'
                                             : p.price_source
                                               ? PRICE_SOURCE_TEXT[p.price_source]
                                               : ''
                                         }}
                                       </span>
+                                      <span
+                                        v-if="p.is_returned && p.return_step_label"
+                                        class="block text-xs text-muted"
+                                        data-return-step
+                                        >after {{ p.return_step_label.toLowerCase() }}</span
+                                      >
                                     </template>
                                     <span v-else class="text-xs font-semibold text-amber-700"
                                       >No visa price</span

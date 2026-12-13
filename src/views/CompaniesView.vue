@@ -632,10 +632,10 @@ const sortButton =
             </table>
           </div>
           <p class="mt-2 text-xs text-muted" data-count-note>
-            Each passport is counted once, where it is now: Medical pending + Medical fit (Calling
+            Each passport is counted once, where it is now: Medical slip + Medical fit (Calling
             not done yet) + Calling done (waiting for Visa) + Visa done (waiting for BMET) + BMET
             done (waiting for the flight) + Flight done (flown abroad) + Returned + Unfit, plus the
-            passports not sent to medical yet = Total. In process = Medical pending to Flight done.
+            passports not sent to medical yet = Total. In process = Medical slip to Flight done.
             Click a number to see its passports.
           </p>
 

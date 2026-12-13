@@ -83,6 +83,7 @@ async function mountView(list: PaymentReportPartyReceipt[]) {
       { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
       { path: '/receipts', name: 'accounts-cash-receipts', component: { template: '<div />' } },
       { path: '/rates', name: 'accounts-party-rates', component: { template: '<div />' } },
+      { path: '/steps', name: 'payment-report-steps', component: { template: '<div />' } },
       {
         path: '/print/:id',
         name: 'accounts-cash-receipt-print',

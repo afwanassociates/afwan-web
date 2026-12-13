@@ -2,15 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
 import CashPaymentFormDialog from '../CashPaymentFormDialog.vue'
-import { createCashPayment, searchParties, updateCashPayment } from '@/api/accounts'
+import {
+  createCashPayment,
+  fetchPartySettlement,
+  searchParties,
+  updateCashPayment,
+} from '@/api/accounts'
 import { CASH_CONTEXT } from '@/lib/accounts'
 import { httpError } from '@/test/helpers'
+import { makeSettlementPassport } from '@/test/settlement'
 import type { CashPayment, Party, PayeeType } from '@/types/accounts'
 
 vi.mock('@/api/accounts', () => ({
   searchParties: vi.fn(),
   createCashPayment: vi.fn(),
   updateCashPayment: vi.fn(),
+  fetchPartySettlement: vi.fn(),
 }))
 
 function party(overrides: Partial<Party> = {}): Party {
@@ -126,6 +133,13 @@ beforeEach(() => {
   )
   vi.mocked(createCashPayment).mockResolvedValue(payment())
   vi.mocked(updateCashPayment).mockResolvedValue(payment())
+  vi.mocked(fetchPartySettlement).mockResolvedValue({
+    passports: [],
+    moves: [],
+    clearances: [],
+    clear_from: 'visa',
+    can: { prepare: true },
+  })
 })
 
 afterEach(() => {
@@ -172,6 +186,68 @@ describe('CashPaymentFormDialog', () => {
       }),
     )
     expect(wrapper.emitted('saved')?.[0]).toEqual([payment(), true])
+  })
+
+  it('names the returned passports a refund pays back, up to their extra money', async () => {
+    // #8 returned after medical: charge ৳ 15,000, paid ৳ 33,333.33, ৳ 18,333.33 to refund.
+    vi.mocked(fetchPartySettlement).mockResolvedValue({
+      passports: [
+        makeSettlementPassport({
+          id: 8,
+          is_returned: true,
+          stage_label: 'Returned · Medical done',
+          cost: 15000,
+          return_charge: 15000,
+          paid: 33333.33,
+          balance: -18333.33,
+          can_give: 18333.33,
+          can_take: 0,
+        }),
+        makeSettlementPassport({ id: 9, balance: 1000 }),
+        makeSettlementPassport({
+          id: 10,
+          balance: -500,
+          cleared: { id: 1, clearance_no: 'CL-2026-0001' },
+        }),
+      ],
+      moves: [],
+      clearances: [],
+      clear_from: 'visa',
+      can: { prepare: true },
+    })
+    await mountDialog()
+    await choosePayee('Karim Traders')
+    await wrapper.find('[data-method="cash"]').trigger('click')
+
+    expect(fetchPartySettlement).toHaveBeenCalledWith(7)
+    // Only the passport with extra money (a cleared one is settled).
+    expect(wrapper.findAll('[data-refund-passport]')).toHaveLength(1)
+    expect(wrapper.get('[data-refund-passport="8"]').text()).toContain('৳ 18,333.33 to refund')
+
+    await wrapper.get('[data-refund-passport="8"] input[type="checkbox"]').setValue(true)
+    await wrapper.get('[aria-label="Refund for #8"]').setValue('20,000')
+    await wrapper.find('[data-field="amount"] input').setValue('20000')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-refund-passports]').text()).toContain(
+      '#8: at most ৳ 18,333.33 to refund.',
+    )
+
+    await wrapper.get('[aria-label="Refund for #8"]').setValue('18,333.33')
+    await wrapper.get('[data-use-refund-total]').trigger('click')
+    expect((wrapper.find('[data-field="amount"] input').element as HTMLInputElement).value).toBe(
+      '18333.33',
+    )
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_type: 'refund',
+        amount: 18333.33,
+        refund_passports: [{ passport_entry_id: 8, amount: 18333.33 }],
+      }),
+    )
   })
 
   it('gives an owner a loan by mobile banking, starting on the owner from the Owner loans page', async () => {

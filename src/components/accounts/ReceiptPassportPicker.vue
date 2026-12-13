@@ -280,6 +280,25 @@ function setTotal(value: string) {
   writeSelection(currentTicks())
 }
 
+/**
+ * Step payments (user, 2026-12-10): a passport with steps still to come owes only its done
+ * steps now; it cannot be paid in full yet (the API refuses a full payment for it).
+ */
+const stepsToCome = (p: PartyPassport) =>
+  !p.is_returned &&
+  p.due !== null &&
+  p.due !== undefined &&
+  p.due_total !== null &&
+  p.due_total !== undefined &&
+  p.due_total - p.due > 0.004
+const fullBlocked = computed(() =>
+  tickedPassports(selection.value).some((t) => stepsToCome(t.passport)),
+)
+// Ticking a passport with steps to come turns a full payment back into a part payment.
+watch(fullBlocked, (blocked) => {
+  if (blocked && fullPayment.value) setFullPayment(false)
+})
+
 /** A part payment over what the ticked passports owe (all priced). */
 const overDue = computed(() => {
   const amount = parseAmount(total.value).amount
@@ -501,6 +520,10 @@ const inputClass =
                     <span v-if="p.price_source" class="block text-muted">{{
                       PRICE_SOURCE[p.price_source]
                     }}</span>
+                    <span v-if="stepsToCome(p)" class="block text-amber-800" data-due-now
+                      >Due now ৳ {{ formatMoney(p.due ?? 0)
+                      }}<template v-if="p.step"> · {{ p.step }}</template></span
+                    >
                   </template>
                 </span>
                 <span
@@ -586,6 +609,7 @@ const inputClass =
               class="h-4 w-4 accent-primary-700"
               :name="`${id}-kind`"
               :checked="fullPayment"
+              :disabled="fullBlocked"
               data-full
               @change="setFullPayment(true)"
             />
@@ -593,6 +617,10 @@ const inputClass =
             <span class="text-xs text-muted">(paid off)</span>
           </label>
         </div>
+        <p v-if="fullBlocked" class="mt-1 text-xs text-muted" data-steps-to-come>
+          A ticked passport still has steps to come, so only what is due now is received (part
+          payment).
+        </p>
       </fieldset>
       <p v-if="overDue" class="mt-2 text-sm text-amber-800" data-over-due>
         More than the ticked passports owe (৳ {{ formatMoney(dueTotal) }}). Tick more passports, or

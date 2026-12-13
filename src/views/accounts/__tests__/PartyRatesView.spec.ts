@@ -3,7 +3,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import PartyRatesView from '../PartyRatesView.vue'
-import { fetchPassportRates, saveCompanyRate, saveReferenceRate } from '@/api/accounts'
+import {
+  fetchPassportRates,
+  fetchStepRates,
+  saveCompanyRate,
+  saveReferenceRate,
+  saveStepRates,
+} from '@/api/accounts'
 import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
 import { useAuthStore } from '@/stores/auth'
 import { makeUser } from '@/test/helpers'
@@ -14,6 +20,8 @@ vi.mock('@/api/accounts', () => ({
   fetchPassportRates: vi.fn(),
   saveCompanyRate: vi.fn(),
   saveReferenceRate: vi.fn(),
+  fetchStepRates: vi.fn(),
+  saveStepRates: vi.fn(),
 }))
 vi.mock('@/api/reports', () => ({ fetchCompanyReport: vi.fn(), fetchReportReferences: vi.fn() }))
 
@@ -84,6 +92,16 @@ beforeEach(() => {
   vi.mocked(fetchPassportRates).mockResolvedValue(RATES)
   vi.mocked(saveCompanyRate).mockResolvedValue({ filled: 3, updated: 0, kept: 0 })
   vi.mocked(saveReferenceRate).mockResolvedValue({ filled: 0, updated: 0, kept: 0 })
+  vi.mocked(fetchStepRates).mockResolvedValue([
+    {
+      reference: { id: 7, code: 'PT-0003', name: 'Abdul Malek' },
+      steps: { medical: 10000, calling: 15000, visa: 0 },
+      passports: 4,
+      price_low: 40000,
+      price_high: 40000,
+    },
+  ])
+  vi.mocked(saveStepRates).mockResolvedValue({ returned: 0 })
   vi.mocked(fetchReportReferences).mockResolvedValue([
     { id: 8, name: 'Karim Travels', type: 'agency', type_label: 'Agency' },
   ])
@@ -192,4 +210,69 @@ describe('PartyRatesView', () => {
     // Company 1 and Company 10–19.
     expect(rows()).toHaveLength(11)
   })
+
+  it('keeps passport step payments on their own tab, one per party, apart from the party rate', async () => {
+    await mountView()
+    expect(wrapper.get('[data-tab="steps"]').text()).toContain('1')
+    // The party rate row has no step amounts.
+    expect(wrapper.find('[data-party-rate="7-2"] [data-step]').exists()).toBe(false)
+
+    await wrapper.get('[data-tab="steps"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'steps' })
+    const row = wrapper.get('[data-step-rate="7"]')
+    expect(row.get('[data-step="medical"]').text()).toBe('10,000.00')
+    expect(row.get('[data-step="flight"]').text()).toBe('15,000.00')
+    expect(row.text()).toContain('4')
+
+    await row.get('[data-edit-step-rate]').trigger('click')
+    await flushPromises()
+    // No company: it is the same for all the party's companies.
+    expect(body().querySelector('dialog[open] [data-field="company"]')).toBeNull()
+    const flight = () => body().querySelector('dialog[open] [data-flight]')!.textContent
+    expect(step('medical').value).toBe('10000')
+    step('visa').value = '20,000'
+    step('visa').dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(flight()).toContain('more than the lowest passport price (40,000.00)')
+    clickDialog('save')
+    await flushPromises()
+    expect(saveStepRates).not.toHaveBeenCalled()
+
+    step('visa').value = '5000'
+    step('visa').dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(flight()).toContain('Flight: 10,000.00 (the rest of 40,000.00)')
+    clickDialog('save')
+    await flushPromises()
+    expect(saveStepRates).toHaveBeenCalledWith(
+      7,
+      { medical: 10000, calling: 15000, visa: 5000 },
+      false,
+    )
+    expect(fetchStepRates).toHaveBeenCalledTimes(3)
+  })
+
+  it('adds a passport step payment for a party with only the party chosen, and removes one', async () => {
+    await mountView('/?tab=steps')
+    await wrapper.get('[data-add-step-rate]').trigger('click')
+    await flushPromises()
+    expect(body().querySelector('dialog[open] [data-new-company]')).toBeNull()
+    await choose('data-new-party', 'kar', 'Karim Travels')
+    step('medical').value = '5000'
+    step('medical').dispatchEvent(new Event('input'))
+    clickDialog('save')
+    await flushPromises()
+    expect(saveStepRates).toHaveBeenCalledWith(8, { medical: 5000, calling: 0, visa: 0 }, false)
+
+    await wrapper.get('[data-step-rate="7"] [data-edit-step-rate]').trigger('click')
+    await flushPromises()
+    clickDialog('remove')
+    await flushPromises()
+    expect(saveStepRates).toHaveBeenLastCalledWith(7, null, false)
+  })
 })
+
+function step(key: string) {
+  return body().querySelector<HTMLInputElement>(`dialog[open] [data-step="${key}"]`)!
+}

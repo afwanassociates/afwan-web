@@ -157,7 +157,13 @@ export interface EntryHistory {
 
 /** URL segment of an entry type in /api/accounts/approvals/{type}/{id}/… */
 export type ApprovalType =
-  'cash-receipts' | 'cash-payments' | 'cash-transfers' | 'party-transactions' | 'owner-loan-bills'
+  | 'cash-receipts'
+  | 'cash-payments'
+  | 'cash-transfers'
+  | 'party-transactions'
+  | 'owner-loan-bills'
+  | 'payment-moves'
+  | 'clearances'
 
 /** One row of the approval queue. */
 export interface ApprovalItem {
@@ -478,8 +484,14 @@ export interface PartyPassport {
   price_source?: PriceSource | null
   /** Paid toward it on other receipts (approved or waiting). */
   paid?: number
-  /** price - paid (null without a price). */
+  /**
+   * What may be received now (step payments: its done steps less what was paid; null without
+   * a price), and what is left of the whole price.
+   */
   due?: number | null
+  due_total?: number | null
+  /** The last step it has done ("Fit", "Calling / Work Permit done", "Before fit"). */
+  step?: string | null
 }
 
 /** GET /parties/{id}/passports: the party's passports by company. */
@@ -566,9 +578,20 @@ export interface CashPayment extends ApprovalFields {
   mobile_provider_label: string | null
   mobile_number: string | null
   note: string | null
+  /** The returned passports a refund pays back, with how much each. */
+  refund_passports?: RefundPassport[]
   created_by?: string | null
   created_at: string
   updated_at: string
+}
+
+/** A passport a refund pays back. */
+export interface RefundPassport {
+  passport_entry_id: number
+  entry_no?: number | null
+  passport_name?: string | null
+  passport_number?: string | null
+  amount: number
 }
 
 export interface CashPaymentPayload {
@@ -591,6 +614,8 @@ export interface CashPaymentPayload {
   mobile_provider: MobileBankingProvider | null
   mobile_number: string | null
   note: string | null
+  /** A refund to a party: the passports it pays back. */
+  refund_passports?: { passport_entry_id: number; amount: number }[]
 }
 
 /** meta.totals of the payment list (same shape as the receipts). */
@@ -926,6 +951,18 @@ export interface PaymentReportPassport {
   /** Marked fully paid for less than its price. */
   short: boolean
   receipts: PaymentReportReceipt[]
+  /** Returned: what it still costs (by the last step it reached), and that step. */
+  return_charge?: number | null
+  return_step_label?: string | null
+  /** Approved payment moves (+ in, - out) and refunds for it. */
+  moved_amount?: number
+  refunded_amount?: number
+  /** The clearance that settled it. */
+  cleared?: { id: number; clearance_no: string | null } | null
+  /** Step payments: the last step done, what the done steps cost and what of it is due. */
+  step_label?: string
+  owed_now?: number | null
+  due_now?: number | null
 }
 
 /** What a reference paid for one company: its receipts' lines for that company. */
@@ -946,6 +983,8 @@ export interface PaymentReportCompany {
   no_price: number
   /** The passports' dues added up (null when none has a price). */
   due: number | null
+  /** Due now (step payments) added up. */
+  due_now?: number | null
   /** The passports listed (the status filter applies). */
   passports: PaymentReportPassport[]
 }
@@ -963,6 +1002,7 @@ export interface PaymentReportReference {
   pending_amount: number
   price_total: number
   due: number | null
+  due_now?: number | null
   no_price: number
   companies: PaymentReportCompany[]
   /** The party's receipts, newest first, each with its whole amount. */
@@ -998,6 +1038,7 @@ export interface PaymentReport {
     price_total: number
     no_price: number
     due: number | null
+    due_now?: number | null
   }
   filters: {
     reference: ReferenceSummary | null
@@ -1026,9 +1067,219 @@ export interface PassportRates {
   }[]
 }
 
+/** A reference's step amounts for a company (user, 2026-12-10). */
+export interface StepAmounts {
+  medical: number
+  calling: number
+  visa: number
+}
+
 /** What saving a rate did: priced passports that had none, changed ones, ones that kept theirs. */
 export interface RateSaveResult {
   filled: number
   updated: number
   kept: number
+}
+
+/**
+ * GET /payment-report/step-rates: a reference's passport step payment, apart from its price and
+ * the same for all its companies (user, 2026-12-10), with its passports and their lowest and
+ * highest price (Flight is the rest of each passport's price).
+ */
+export interface StepRate {
+  reference: { id: number; code: string | null; name: string }
+  steps: StepAmounts
+  passports: number
+  price_low: number | null
+  price_high: number | null
+}
+
+/* ---------- Settling a party's passports (moves, return charges, clearance) ---------- */
+
+/** ready: owes nothing · short: owes (money can be moved in) · blocked: see clear_blocked. */
+export type ClearState = 'ready' | 'short' | 'blocked'
+
+/** A party's passport with its money, for moves, refunds and clearances. */
+export interface SettlementPassport {
+  id: number
+  entry_no: number
+  passport_name: string
+  passport_number: string
+  company: { id: number | null; name: string | null; country_code: string | null }
+  is_returned: boolean
+  /** Flight done (and not returned). */
+  is_done: boolean
+  reached: string | null
+  /** "Flight done", "Returned · Calling / Work Permit done", … */
+  stage_label: string
+  price: number | null
+  return_charge: number | null
+  /** Price, or the return charge once returned (null: no price). */
+  cost: number | null
+  /** Receipts + approved moves - refunds. */
+  paid: number
+  moved: number
+  refunded: number
+  /** cost - paid: + owes, - paid more (to refund or move). */
+  balance: number | null
+  /** Step payments: what its done steps cost, and that less what was paid (- paid ahead). */
+  owed_now: number | null
+  due_now: number | null
+  waiting: boolean
+  full_marked: boolean
+  cleared: { id: number; clearance_no: string | null } | null
+  open_clearance: string | null
+  /** What it may give to another passport. */
+  can_give: number
+  /** What it may take (what it owes). */
+  can_take: number
+  clear_state: ClearState
+  clear_blocked: string | null
+}
+
+export interface PaymentMoveLine {
+  passport_entry_id: number
+  entry_no: number | null
+  passport_name: string | null
+  /** + moved in, - moved out. */
+  amount: number
+}
+
+export interface PaymentMove {
+  id: number
+  move_no: string
+  date: string
+  amount: number
+  note: string | null
+  status: ApprovalStatus
+  status_label: string
+  return_reason: string | null
+  cancel_reason: string | null
+  clearance: { id: number; clearance_no: string } | null
+  prepared_by: string | null
+  approved_by: string | null
+  lines: PaymentMoveLine[]
+  can?: { delete: boolean }
+  party?: { id: number; code: string; name: string }
+}
+
+export interface ClearanceSummary {
+  id: number
+  clearance_no: string
+  date: string
+  /** What its passports cost in all. */
+  amount: number
+  status: ApprovalStatus
+  status_label: string
+  return_reason: string | null
+  prepared_by: string | null
+  approved_by: string | null
+  approved_at: string | null
+  passports: {
+    id: number
+    entry_no: number | null
+    passport_name: string | null
+    passport_number: string | null
+    kind: 'done' | 'returned'
+    stage_label: string | null
+    price: number
+  }[]
+  can?: { delete: boolean }
+}
+
+export interface ClearanceMoney {
+  no: string
+  date: string
+  amount: number
+}
+
+/** GET /clearances/{id}: everything the clearance letter shows. */
+export interface ClearanceDetail extends Omit<ClearanceSummary, 'passports'> {
+  party: {
+    id: number
+    code: string
+    name: string
+    kind_label: string | null
+    rl_number: string | null
+    mobile: string | null
+    address: string | null
+  }
+  note: string | null
+  returned_by: string | null
+  cancelled_by: string | null
+  cancelled_at: string | null
+  cancel_reason: string | null
+  move: PaymentMove | null
+  passports: (ClearanceSummary['passports'][number] & {
+    company: string | null
+    paid: number
+    refunded: number
+    receipts: ClearanceMoney[]
+    refunds: ClearanceMoney[]
+    moves: ClearanceMoney[]
+  })[]
+}
+
+/** GET /parties/{id}/settlement */
+export interface PartySettlement {
+  passports: SettlementPassport[]
+  moves: PaymentMove[]
+  clearances: ClearanceSummary[]
+  clear_from: string
+  can: { prepare: boolean }
+}
+
+export interface MoveLinePayload {
+  passport_entry_id: number
+  /** + in, - out. */
+  amount: number
+}
+
+/* ---------- Step payments by reference and company (user, 2026-12-10, the agent sheet) ---------- */
+
+export type StepKey = 'medical' | 'calling' | 'visa' | 'flight'
+
+export interface StepDueCell {
+  /** Passports that have done the step. */
+  qty: number
+  /** The reference's amount per passport (Flight: the rest of the price, when the same for all). */
+  rate: number | null
+  total: number
+  paid: number
+  due: number
+}
+
+export interface StepDueRow {
+  reference: { id: number; code: string | null; name: string; rl_number: string | null }
+  company: { id: number; name: string; country_code: string | null }
+  /** False: no step amounts, the whole price is due at once (no step split). */
+  has_steps: boolean
+  passports: number
+  steps: Record<StepKey, StepDueCell>
+  /** What the done steps cost, paid (waiting included), due now, and paid ahead. */
+  total: number
+  paid: number
+  waiting: number
+  due: number
+  ahead: number
+}
+
+/** GET /payment-report/steps */
+export interface StepDues {
+  steps: { key: StepKey; label: string }[]
+  data: StepDueRow[]
+  totals: {
+    steps: Record<StepKey, { qty: number; total: number; paid: number; due: number }>
+    total: number
+    paid: number
+    waiting: number
+    due: number
+    ahead: number
+  }
+}
+
+export interface StepDuesParams {
+  reference_id?: number
+  company_id?: number
+  country_code?: string
 }

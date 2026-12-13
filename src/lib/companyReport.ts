@@ -29,14 +29,16 @@ export const REPORT_ROLES = [
 /** Count columns of the report table, in order. */
 /**
  * The company and reference reports' count columns. Each passport is counted once, where it is
- * now (the API works it out), so Left over … Unfit add up to Total: Medical fit = fit, Calling
+ * now (the API works it out), so Left over … Unfit add up to Total: Left over = no medical slip
+ * and no approved agent yet; Ready for medical = agent approved, no slip yet; Medical fit = fit, Calling
  * not done yet; Calling done = waiting for Visa; … Flight done = flown abroad. In process is a
- * sum (Medical pending to Flight done), not a place.
+ * sum (Medical slip to Flight done), not a place.
  */
 export const COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label: string }[] = [
   { key: 'total', label: 'Total' },
   { key: 'not_started', label: 'Left over' },
-  { key: 'medical_pending', label: 'Medical pending' },
+  { key: 'ready_for_medical', label: 'Ready for medical' },
+  { key: 'medical_pending', label: 'Medical slip' },
   { key: 'medical_fit', label: 'Medical fit' },
   { key: 'calling_done', label: 'Calling done' },
   { key: 'visa_done', label: 'Visa done' },
@@ -47,8 +49,13 @@ export const COUNT_COLUMNS: readonly { key: keyof CompanyCounts; label: string }
   { key: 'medical_unfit', label: 'Unfit' },
 ]
 
-/** The Company report page's count columns: all but Left over (Total still counts them). */
-export const COMPANY_COUNT_COLUMNS = COUNT_COLUMNS.filter((c) => c.key !== 'not_started')
+/**
+ * The Company report page's count columns: all but Left over and Ready for medical (Total still
+ * counts them).
+ */
+export const COMPANY_COUNT_COLUMNS = COUNT_COLUMNS.filter(
+  (c) => c.key !== 'not_started' && c.key !== 'ready_for_medical',
+)
 
 export const SORTABLE: readonly CompanyReportSortKey[] = [
   'name',
@@ -94,7 +101,12 @@ export function nextSort<K extends string = CompanyReportSortKey>(
 /** Colour of a count cell: zero is muted, "in process" is amber. */
 export function countClass(key: keyof CompanyCounts, value: number): string {
   if (value === 0) return 'text-slate-400'
-  if (key === 'in_process' || key === 'medical_pending' || key === 'not_started')
+  if (
+    key === 'in_process' ||
+    key === 'medical_pending' ||
+    key === 'not_started' ||
+    key === 'ready_for_medical'
+  )
     return 'font-semibold text-amber-700'
   return 'text-ink'
 }

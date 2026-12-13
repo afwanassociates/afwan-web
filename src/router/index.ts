@@ -292,8 +292,41 @@ const router = createRouter({
         title: staffTitle('Payment report'),
       },
     },
+    {
+      // Step payments by reference and company, like the agent sheet (user, 2026-12-10).
+      path: '/payment-report/steps',
+      name: 'payment-report-steps',
+      component: () => import('@/views/accounts/StepDuesView.vue'),
+      meta: {
+        requiresAuth: true,
+        layout: 'staff',
+        permission: 'report.payment',
+        title: staffTitle('Passport Step Payment Report'),
+      },
+    },
     // Standard rates are on Party Rates now; keep old links working.
     { path: '/payment-report/rates', redirect: { name: 'accounts-party-rates' } },
+    {
+      // A party clearance letter and a payment move (user, 2026-12-10), in a page of their own:
+      // the accounts team, and the approvers (the super admin and admins have no /accounts
+      // pages). The API decides who may open them.
+      path: '/settlement',
+      meta: { requiresAuth: true, layout: 'print', roles: APPROVALS_ROLES },
+      children: [
+        {
+          path: 'clearances/:id(\\d+)',
+          name: 'settlement-clearance',
+          component: () => import('@/views/accounts/ClearancePrintView.vue'),
+          meta: { title: staffTitle('Clearance letter') },
+        },
+        {
+          path: 'payment-moves/:id(\\d+)',
+          name: 'settlement-move',
+          component: () => import('@/views/accounts/PaymentMovePrintView.vue'),
+          meta: { title: staffTitle('Payment move') },
+        },
+      ],
+    },
     {
       // Agent Payments (read-only): Settings → Permissions decides, so the admin and the super
       // admin open it too, outside the accounts team's /accounts section.

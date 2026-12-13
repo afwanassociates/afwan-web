@@ -2,7 +2,7 @@ import api from '@/lib/api'
 import { businessToday, toDisplayDate } from '@/lib/dates'
 import type { ReferenceSummary, ReferenceType } from '@/types/passport'
 import type {
-  CompanyCounts,
+  SummaryCounts,
   CompanyReport,
   CompanyReportParams,
   ReferencePassportsParams,
@@ -15,8 +15,8 @@ import type {
 const BASE = '/api/reports'
 
 /** Passport counts over every passport (the dashboard cards of every role). */
-export async function fetchReportSummary(): Promise<CompanyCounts> {
-  const { data } = await api.get<{ data: CompanyCounts }>(`${BASE}/summary`)
+export async function fetchReportSummary(): Promise<SummaryCounts> {
+  const { data } = await api.get<{ data: SummaryCounts }>(`${BASE}/summary`)
   return data.data
 }
 

@@ -25,7 +25,7 @@ export const AGENT_PAYMENT_ROLES: readonly Role[] = ['accounts', 'accounts_head'
 
 export const BUCKET_LABELS: Record<AgentBucket, string> = {
   not_started: 'No slip yet',
-  medical_pending: 'Medical pending',
+  medical_pending: 'Medical slip',
   fit: 'Fit',
   unfit: 'Unfit',
   calling: 'Calling',

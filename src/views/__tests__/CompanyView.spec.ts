@@ -27,6 +27,7 @@ const ROW: CompanyReportRow = {
   medical_unfit: 1,
   medical_pending: 0,
   not_started: 0,
+  ready_for_medical: 0,
   calling_done: 1,
   visa_done: 0,
   bmet_done: 0,
@@ -278,7 +279,7 @@ describe('CompanyView', () => {
       per_page: 15,
       place: 'medical_pending',
     })
-    expect(wrapper.get('[data-list-filter]').text()).toContain('Medical pending')
+    expect(wrapper.get('[data-list-filter]').text()).toContain('Medical slip')
     await wrapper.get('[data-show-all]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query.place).toBeUndefined()

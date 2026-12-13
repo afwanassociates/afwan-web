@@ -6,10 +6,10 @@ import AreaDashboardView from '../AreaDashboardView.vue'
 import { fetchFinanceSummary } from '@/api/accounts'
 import { useAuthStore } from '@/stores/auth'
 import type { Role } from '@/types/auth'
-import type { CompanyCounts } from '@/types/report'
+import type { SummaryCounts } from '@/types/report'
 import { makeUser } from '@/test/helpers'
 
-const SUMMARY: CompanyCounts = {
+const SUMMARY: SummaryCounts = {
   total: 3,
   not_started: 0,
   medical_pending: 0,

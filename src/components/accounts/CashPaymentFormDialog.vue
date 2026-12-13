@@ -4,6 +4,7 @@ import BaseDialog from '@/components/staff/BaseDialog.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import {
   createCashPayment,
+  fetchPartySettlement,
   searchParties,
   submitEntryEdit,
   updateCashPayment,
@@ -20,6 +21,7 @@ import {
 import { businessToday } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import type {
+  SettlementPassport,
   CashPayment,
   CashPaymentType,
   ExpenseCategory,
@@ -115,6 +117,58 @@ const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
 const isSaving = ref(false)
 
+/*
+ * A refund to a party may name the returned passports it pays back (user, 2026-12-10): those
+ * paid more than they cost (a returned passport's money over its return charge). passport id →
+ * typed amount, for the ticked ones.
+ */
+const refundable = ref<SettlementPassport[]>([])
+const refundPicks = ref<Record<number, string>>({})
+/** This payment's own refund amounts (they already count against the passports' extra). */
+const ownRefunds = computed(() =>
+  Object.fromEntries(
+    (props.payment?.refund_passports ?? []).map((r) => [r.passport_entry_id, r.amount]),
+  ),
+)
+const extraOf = (p: SettlementPassport) =>
+  Math.max(0, -(p.balance ?? 0)) + ((ownRefunds.value[p.id] as number | undefined) ?? 0)
+const showRefunds = computed(
+  () => payeeType.value === 'client' && paymentType.value === 'refund' && !!party.value,
+)
+let refundRequest = 0
+watch(
+  () => (showRefunds.value ? party.value?.id : null),
+  async (partyId) => {
+    const current = ++refundRequest
+    refundable.value = []
+    if (!partyId) return
+    try {
+      const result = await fetchPartySettlement(partyId)
+      if (current !== refundRequest) return
+      refundable.value = result.passports.filter((p) => !p.cleared && extraOf(p) > 0.004)
+    } catch {
+      // No access to the party's passports (or offline): the refund is saved without them.
+    }
+  },
+)
+function toggleRefund(p: SettlementPassport, checked: boolean) {
+  const next = { ...refundPicks.value }
+  if (checked) next[p.id] = extraOf(p).toFixed(2)
+  else delete next[p.id]
+  refundPicks.value = next
+}
+const refundTotal = computed(
+  () =>
+    Math.round(
+      Object.values(refundPicks.value).reduce((sum, v) => sum + (parseAmount(v).amount ?? 0), 0) *
+        100,
+    ) / 100,
+)
+const refundError = computed(
+  () =>
+    Object.entries(errors.value).find(([key]) => key.startsWith('refund_passports'))?.[1] ?? null,
+)
+
 const isEdit = computed(() => props.payment !== null)
 const title = computed(() =>
   props.correction
@@ -149,6 +203,9 @@ watch(open, (isOpen) => {
   mobileProvider.value = p?.mobile_provider ?? ''
   mobileNumber.value = p?.mobile_number ?? ''
   note.value = p?.note ?? ''
+  refundPicks.value = Object.fromEntries(
+    (p?.refund_passports ?? []).map((r) => [r.passport_entry_id, r.amount.toFixed(2)]),
+  )
   errors.value = {}
   banner.value = null
 })
@@ -199,6 +256,17 @@ async function save() {
   }
   const mobile = checkMobileBanking(mobileProvider.value, mobileNumber.value)
   if (method.value === 'mobile_banking') Object.assign(e, mobile.errors)
+  if (showRefunds.value) {
+    for (const [pid, value] of Object.entries(refundPicks.value)) {
+      const p = refundable.value.find((x) => x.id === Number(pid))
+      const refund = parseAmount(value)
+      if (refund.error) e.refund_passports = `#${p?.entry_no ?? ''}: ${refund.error}`
+      else if (p && (refund.amount ?? 0) - extraOf(p) > 0.004)
+        e.refund_passports = `#${p.entry_no}: at most ৳ ${formatMoney(extraOf(p))} to refund.`
+    }
+    if (!e.refund_passports && parsed.amount && refundTotal.value - parsed.amount > 0.004)
+      e.refund_passports = `The passports' refunds (৳ ${formatMoney(refundTotal.value)}) are more than the amount.`
+  }
   errors.value = e
   if (Object.keys(e).length > 0) return
 
@@ -223,6 +291,12 @@ async function save() {
     mobile_provider: isMobile ? mobile.mobile_provider : null,
     mobile_number: isMobile ? mobile.mobile_number : null,
     note: squish(note.value) || null,
+    refund_passports: showRefunds.value
+      ? Object.entries(refundPicks.value).map(([pid, value]) => ({
+          passport_entry_id: Number(pid),
+          amount: parseAmount(value).amount ?? 0,
+        }))
+      : [],
   }
   isSaving.value = true
   try {
@@ -440,6 +514,66 @@ const segment = (active: boolean) =>
         </div>
       </div>
       <p class="-mt-2 text-xs text-muted" data-type-hint>{{ typeHint }}</p>
+
+      <fieldset
+        v-if="showRefunds && refundable.length"
+        class="rounded-lg border border-violet-200 bg-violet-50/40 p-3"
+        data-refund-passports
+      >
+        <legend class="px-1 text-sm font-semibold text-violet-900">
+          Refund for returned passports (optional)
+        </legend>
+        <p class="text-xs text-muted">
+          These passports were paid more than they cost (a returned passport costs its return
+          charge). Tick the ones this refund pays back.
+        </p>
+        <ul class="mt-2 divide-y divide-stroke">
+          <li
+            v-for="p in refundable"
+            :key="p.id"
+            class="flex items-center gap-2 py-2 text-sm"
+            :data-refund-passport="p.id"
+          >
+            <input
+              :id="`${id}-refund-${p.id}`"
+              type="checkbox"
+              class="h-4 w-4"
+              :checked="p.id in refundPicks"
+              @change="toggleRefund(p, ($event.target as HTMLInputElement).checked)"
+            />
+            <label :for="`${id}-refund-${p.id}`" class="min-w-0 flex-1">
+              <span class="font-mono text-xs text-muted">#{{ p.entry_no }}</span>
+              {{ p.passport_name }}
+              <span class="block text-xs text-muted"
+                >{{ p.stage_label }} · ৳ {{ formatMoney(extraOf(p)) }} to refund</span
+              >
+            </label>
+            <input
+              v-if="p.id in refundPicks"
+              v-model="refundPicks[p.id]"
+              inputmode="decimal"
+              class="block w-28 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-right text-sm tabular-nums"
+              :aria-label="`Refund for #${p.entry_no}`"
+            />
+          </li>
+        </ul>
+        <div class="mt-2 flex items-center justify-between gap-2 text-sm">
+          <button
+            v-if="refundTotal > 0"
+            type="button"
+            class="font-semibold text-primary-700 underline-offset-4 hover:underline"
+            data-use-refund-total
+            @click="amount = refundTotal.toFixed(2)"
+          >
+            Use ৳ {{ formatMoney(refundTotal) }} as the amount
+          </button>
+          <span v-else />
+          <span class="font-semibold tabular-nums">৳ {{ formatMoney(refundTotal) }}</span>
+        </div>
+        <p v-if="refundError" class="mt-1 text-sm text-red-700" data-refund-error>
+          {{ refundError }}
+        </p>
+      </fieldset>
 
       <fieldset data-field="payment_method">
         <legend class="block text-sm font-medium text-slate-700">
