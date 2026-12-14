@@ -463,8 +463,12 @@ const inputClass =
 
       <!-- Tabs (Waiting for Agent, Ready for Medical) on the left; Search filter, Assign agent
            to many and Add passport (last) on the right -->
-      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap gap-2" role="tablist" aria-label="Recruitment agent">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3 xl:flex-nowrap">
+        <div
+          class="flex flex-wrap gap-2 xl:flex-nowrap [&>*]:whitespace-nowrap"
+          role="tablist"
+          aria-label="Recruitment agent"
+        >
           <button
             v-for="t in TABS"
             :key="t.key"
@@ -482,7 +486,7 @@ const inputClass =
             >
           </button>
         </div>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2 xl:flex-nowrap [&>*]:whitespace-nowrap">
           <button
             v-if="hasFilters"
             type="button"
@@ -526,8 +530,15 @@ const inputClass =
             data-bulk-agent
             @click="bulkAgentOpen = true"
           >
-            Assign agent to many
+            Assign processing agent
           </button>
+          <RouterLink
+            :to="{ name: 'agent-groups' }"
+            class="btn btn-white text-sm"
+            data-agent-groups
+          >
+            Medical groups
+          </RouterLink>
           <RouterLink
             :to="{ name: 'passport-new' }"
             class="btn btn-accent btn-icon text-sm"

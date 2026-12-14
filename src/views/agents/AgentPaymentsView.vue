@@ -15,7 +15,7 @@ import type { AgentPaymentsRow } from '@/types/agents'
  * the total paid and the average paid per counted passport.
  */
 const HEADING = {
-  title: 'Agent Payments',
+  title: 'Processing Agent Payments',
   subtitle: 'Part payments to recruitment agents (Cash Management → Payment).',
 }
 usePageHeading(() => HEADING)

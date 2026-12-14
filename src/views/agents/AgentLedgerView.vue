@@ -53,7 +53,7 @@ const method = (p: CashPayment) =>
       :to="{ name: 'accounts-agent-payments' }"
       class="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:underline"
     >
-      <span aria-hidden="true">←</span> Agent Payments
+      <span aria-hidden="true">←</span> Processing Agent Payments
     </RouterLink>
 
     <div v-if="loadError" role="alert" class="glass-card mt-6 space-y-4 p-6 text-center">

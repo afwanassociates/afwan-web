@@ -12,6 +12,7 @@ import { makeUser } from '@/test/helpers'
 const SUMMARY: SummaryCounts = {
   total: 3,
   not_started: 0,
+  ready_for_medical: 0,
   medical_pending: 0,
   medical_fit: 3,
   medical_unfit: 0,
@@ -107,8 +108,8 @@ describe('AreaDashboardView', () => {
     const cards = wrapper.findAll('[data-summary] > div')
     expect(cards.map((c) => [c.get('dt').text(), c.get('dd').text()])).toEqual([
       ['Total', '3'],
-      ['Not started', '0'],
-      ['Medical pending', '0'],
+      ['Ready for medical', '0'],
+      ['Medical slip', '0'],
       ['Medical fit', '3'],
       ['Unfit', '0'],
       ['Calling', '3'],

@@ -18,6 +18,21 @@ import type {
   PartyPassportGroups,
 } from '@/types/accounts'
 
+const OUR_ACCOUNT = {
+  id: 4,
+  bank_name: 'Dutch-Bangla Bank',
+  branch: 'Motijheel',
+  account_name: 'Afwan Associates',
+  account_number: '1001001001',
+  held_by: null,
+  label: 'Dutch-Bangla Bank, Motijheel · 1001001001 (Afwan Associates)',
+}
+
+vi.mock('@/api/bankAccounts', () => ({
+  lookupBankAccounts: vi.fn(async () => [OUR_ACCOUNT]),
+  fetchLastBank: vi.fn(async () => null),
+}))
+
 vi.mock('@/api/accounts', () => ({
   searchParties: vi.fn(),
   createCashReceipt: vi.fn(),
@@ -104,6 +119,7 @@ function receipt(overrides: Partial<CashReceipt> = {}): CashReceipt {
     amount: 2500,
     payment_method: 'bank',
     payment_method_label: 'Bank',
+    company_bank_account: OUR_ACCOUNT,
     status: 'pending',
     status_label: 'Pending approval',
     approved_at: null,
@@ -223,6 +239,8 @@ describe('CashReceiptFormDialog', () => {
     expect(wrapper.find('[data-effect]').text()).toMatch(/capital/)
 
     await wrapper.find('[data-method="bank"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-input="company_bank_account_id"]').setValue('4')
     await wrapper.find('[data-field="bank_name"] input').setValue('DBBL')
     await wrapper.find('[data-field="bank_branch"] input').setValue('Uttara')
     await wrapper.find('[data-field="bank_account_name"] input').setValue('  Afwan  Associates ')
@@ -237,6 +255,7 @@ describe('CashReceiptFormDialog', () => {
         receipt_type: 'cash',
         business_type: null,
         country_code: null,
+        company_bank_account_id: 4,
         bank_name: 'DBBL',
         bank_branch: 'Uttara',
         bank_account_name: 'Afwan Associates',

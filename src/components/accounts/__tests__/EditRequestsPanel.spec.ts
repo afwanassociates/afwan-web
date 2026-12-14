@@ -177,6 +177,6 @@ describe('EditRequestsPanel', () => {
 
   it('says when there is nothing', async () => {
     await mountPanel('approval', [])
-    expect(wrapper.get('[data-empty]').text()).toBe('No edited entries are waiting for approval.')
+    expect(wrapper.get('[data-empty]').text()).toBe('No edited entries yet.')
   })
 })

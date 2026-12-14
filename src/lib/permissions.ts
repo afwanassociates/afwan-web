@@ -49,6 +49,10 @@ export const PERMISSION_KEYS = [
   'accounts.cash',
   'accounts.owner_loans',
   'accounts.agent_payments',
+  'accounts.bank_accounts',
+  'accounts.expense_types',
+  'accounts.malaysia_agents',
+  'accounts.malaysia_agent_payments',
   'accounts.approvals',
   'accounts.prepare',
   'accounts.set_prices',
@@ -111,6 +115,11 @@ export const DEFAULTS: Record<(typeof PERMISSION_KEYS)[number], readonly Role[]>
   'accounts.owner_loans': ACCOUNTS_TEAM,
   // Read-only ledgers: the admin and the super admin too.
   'accounts.agent_payments': [...ACCOUNTS_TEAM, 'admin', 'super_admin'],
+  // Malaysia agents: the list (the accounts head) and what each was paid (read-only).
+  'accounts.bank_accounts': ['accounts_head'],
+  'accounts.expense_types': ['accounts_head'],
+  'accounts.malaysia_agents': ['accounts_head'],
+  'accounts.malaysia_agent_payments': [...ACCOUNTS_TEAM, 'admin', 'super_admin'],
   'accounts.approvals': [...ACCOUNTS_TEAM, 'admin', 'super_admin'],
   'accounts.prepare': ACCOUNTS_TEAM,
   'accounts.set_prices': ['accounts_head'],

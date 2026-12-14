@@ -129,6 +129,8 @@ export interface AssignAgentPayload {
 /** A bulk action's result: the passports done and the ones skipped with the reason. */
 export interface BulkAgentResult {
   updated: { id: number; passport_number: string | null; passport_name: string | null }[]
+  /** Bulk assign: the passports sent together as one numbered group (none when all skipped). */
+  group?: { id: number; group_no: number; name: string } | null
   skipped: {
     id: number
     passport_number: string | null
@@ -193,4 +195,65 @@ export interface AgentTabCounts {
   none: number
   approved: number
   agents: (AgentSummary & { is_active: boolean; count: number })[]
+}
+
+/** A processing agent group's medical list (user, 2026-12-13): the passports sent together. */
+export interface AgentGroup {
+  id: number
+  /** Per processing agent: 1, 2, … */
+  group_no: number
+  /** "<Agent's first word>_Group_<n>", e.g. "Tania_Group_1". */
+  name: string
+  /** YYYY-MM-DD: the date the passports went to the agent. */
+  assigned_date: string
+  agent: { id: number; code: string; name: string; rl_number: string } | null
+  created_by: string | null
+  created_at: string | null
+  passports: {
+    id: number
+    entry_no: number
+    passport_name: string
+    passport_number: string
+    /** YYYY-MM-DD */
+    date_of_birth: string | null
+    /** YYYY-MM-DD */
+    expiry_date: string | null
+    company: string | null
+    reference: string | null
+    received_date: string | null
+    father_name: string | null
+    mother_name: string | null
+    address: string | null
+  }[]
+}
+
+/** A row of GET /api/data-entry/agent-groups: one group, to reprint its medical list. */
+export interface AgentGroupRow {
+  id: number
+  /** Per processing agent: 1, 2, … */
+  group_no: number
+  /** "<Agent's first word>_Group_<n>", e.g. "Tania_Group_1". */
+  name: string
+  /** YYYY-MM-DD: the date the passports went to the agent. */
+  assigned_date: string
+  agent: { id: number; code: string; name: string; rl_number: string } | null
+  passports_count: number
+  created_by: string | null
+  created_at: string | null
+}
+
+export type MedicalListCopy = 'agent' | 'office'
+
+/**
+ * The medical list's two title lines of a copy: "<agent name> (<RL number>)" and
+ * "Medical Submission List Agent Copy" / "… Office Copy".
+ */
+export function medicalListHeading(
+  group: { agent: { name: string; rl_number: string } | null },
+  copy: MedicalListCopy,
+): { heading: string; subheading: string } {
+  return {
+    heading: group.agent ? `${group.agent.name} (${group.agent.rl_number})` : '',
+    subheading: `Medical Submission List ${copy === 'office' ? 'Office' : 'Agent'} Copy`,
+  }
 }

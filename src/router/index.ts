@@ -126,7 +126,7 @@ const router = createRouter({
           path: 'agents/report',
           name: 'agent-report',
           component: () => import('@/views/agents/AgentReportView.vue'),
-          meta: { permission: 'report.agents', title: staffTitle('Recruitment Agent Report') },
+          meta: { permission: 'report.agents', title: staffTitle('Processing Agent Report') },
         },
         {
           // Does a passport moved to another agent still count for the old one: the accounts head.
@@ -142,6 +142,20 @@ const router = createRouter({
           meta: { title: staffTitle('Access denied') },
         },
       ],
+    },
+    {
+      // A processing agent group's medical list (user, 2026-12-13), in a page of its own
+      // without the staff menu: ?agent=0 prints it without the agent's name.
+      path: '/data-entry/agent-groups/:id(\\d+)/print',
+      name: 'agent-group-print',
+      component: () => import('@/views/agents/AgentGroupPrintView.vue'),
+      meta: {
+        requiresAuth: true,
+        layout: 'print',
+        area: 'data_entry',
+        roles: PASSPORT_ROLES,
+        title: staffTitle('Medical list'),
+      },
     },
     {
       // Passport entry, medical and every workflow step (Add Passport to Flight): the data
@@ -160,6 +174,13 @@ const router = createRouter({
           name: 'passports',
           component: () => import('@/views/PassportListView.vue'),
           meta: { permission: 'flow.entry_list', title: staffTitle('Passport Entry List') },
+        },
+        {
+          // Every processing agent group (user, 2026-12-14), to reprint an old medical list.
+          path: 'agent-groups',
+          name: 'agent-groups',
+          component: () => import('@/views/agents/AgentGroupsView.vue'),
+          meta: { title: staffTitle('Medical Groups') },
         },
         {
           path: 'passports/new',
@@ -340,7 +361,7 @@ const router = createRouter({
           component: () => import('@/views/agents/AgentPaymentsView.vue'),
           meta: {
             permission: 'accounts.agent_payments',
-            title: staffTitle('Agent Payments'),
+            title: staffTitle('Processing Agent Payments'),
           },
         },
         {
@@ -350,6 +371,32 @@ const router = createRouter({
           meta: {
             permission: 'accounts.agent_payments',
             title: staffTitle('Recruitment Agent ledger'),
+          },
+        },
+      ],
+    },
+    {
+      // Malaysia Agent Payments (read-only, user 2026-12-13): like Agent Payments, Settings →
+      // Permissions decides, so the admin and the super admin open it too.
+      path: '/accounts/malaysia-agent-payments',
+      meta: { requiresAuth: true, layout: 'staff' },
+      children: [
+        {
+          path: '',
+          name: 'accounts-malaysia-agent-payments',
+          component: () => import('@/views/malaysiaAgents/MalaysiaAgentPaymentsView.vue'),
+          meta: {
+            permission: 'accounts.malaysia_agent_payments',
+            title: staffTitle('Malaysia Agent Payments'),
+          },
+        },
+        {
+          path: ':id(\\d+)',
+          name: 'accounts-malaysia-agent-ledger',
+          component: () => import('@/views/malaysiaAgents/MalaysiaAgentLedgerView.vue'),
+          meta: {
+            permission: 'accounts.malaysia_agent_payments',
+            title: staffTitle('Malaysia Agent ledger'),
           },
         },
       ],
@@ -423,6 +470,41 @@ const router = createRouter({
           name: 'accounts-owner-loans',
           component: () => import('@/views/accounts/OwnerLoansView.vue'),
           meta: { permission: 'accounts.owner_loans', title: staffTitle('Owner loans') },
+        },
+        {
+          // The Malaysia agents the company pays (add, edit, deactivate; never deleted).
+          path: 'malaysia-agents',
+          name: 'accounts-malaysia-agents',
+          component: () => import('@/views/malaysiaAgents/MalaysiaAgentsView.vue'),
+          meta: { permission: 'accounts.malaysia_agents', title: staffTitle('Malaysia Agents') },
+        },
+        {
+          // Our bank accounts (user, 2026-12-14): picked on bank payments and receipts.
+          path: 'bank-accounts',
+          name: 'accounts-bank-accounts',
+          component: () => import('@/views/bankAccounts/BankAccountsView.vue'),
+          meta: { permission: 'accounts.bank_accounts', title: staffTitle('Bank Accounts') },
+        },
+        {
+          // What expenses are spent on (user, 2026-12-14): the accounts head's list.
+          path: 'expense-types',
+          name: 'accounts-expense-types',
+          component: () => import('@/views/expenseTypes/ExpenseTypesView.vue'),
+          meta: { permission: 'accounts.expense_types', title: staffTitle('Expense Types') },
+        },
+        {
+          // One account's ledger: money in, money out, running and final balance.
+          path: 'bank-accounts/:id(\\d+)',
+          name: 'accounts-bank-account-ledger',
+          component: () => import('@/views/bankAccounts/BankAccountLedgerView.vue'),
+          meta: { permission: 'accounts.bank_accounts', title: staffTitle('Bank account ledger') },
+        },
+        {
+          // An outside bank account we dealt with (not ours): money from it and to it.
+          path: 'bank-accounts/outside/:number([0-9A-Za-z-]+)',
+          name: 'accounts-outside-bank-ledger',
+          component: () => import('@/views/bankAccounts/BankAccountLedgerView.vue'),
+          meta: { permission: 'accounts.bank_accounts', title: staffTitle('Other bank ledger') },
         },
         {
           // Entries waiting for approval (and returned ones); approvers approve here.

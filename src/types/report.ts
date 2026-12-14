@@ -25,8 +25,8 @@ export interface CompanyCounts {
   returned: number
 }
 
-/** The dashboard's counts (GET /reports/summary): no Ready for medical split. */
-export type SummaryCounts = Omit<CompanyCounts, 'ready_for_medical'>
+/** The dashboard's counts (GET /reports/summary). */
+export type SummaryCounts = CompanyCounts
 
 /** One row of GET /reports/companies. */
 export interface CompanyReportRow extends CompanyCounts {

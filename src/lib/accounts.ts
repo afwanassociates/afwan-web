@@ -2,7 +2,6 @@ import { inject, type InjectionKey, type Ref } from 'vue'
 import type { Role } from '@/types/auth'
 import type {
   CashSettings,
-  ExpenseCategory,
   MobileBankingProvider,
   OwnerDesignation,
   PartyPassport,
@@ -80,21 +79,6 @@ export const MOBILE_BANKING_PROVIDERS: readonly { value: MobileBankingProvider; 
     { value: 'islamic_wallet', label: 'Islamic Wallet' },
     { value: 'meghna_pay', label: 'Meghna Pay' },
   ]
-
-/** What an expense was spent on. Same list as the API. */
-export const EXPENSE_CATEGORIES: readonly { value: ExpenseCategory; label: string }[] = [
-  { value: 'office_rent', label: 'Office rent' },
-  { value: 'utility_bill', label: 'Utility bill (electricity, water, gas)' },
-  { value: 'internet_phone', label: 'Internet & mobile bill' },
-  { value: 'salary', label: 'Salary & wages' },
-  { value: 'tea_entertainment', label: 'Tea & entertainment' },
-  { value: 'transport', label: 'Transport & conveyance' },
-  { value: 'stationery', label: 'Stationery & printing' },
-  { value: 'repair', label: 'Repair & maintenance' },
-  { value: 'government_fee', label: 'Government & embassy fees' },
-  { value: 'courier', label: 'Courier & postage' },
-  { value: 'other', label: 'Other' },
-]
 
 /** A Bangladesh mobile number as the API stores it: 01XXXXXXXXX (11 digits). */
 export const WALLET_NUMBER_PATTERN = /^01[3-9]\d{8}$/
@@ -213,6 +197,19 @@ export function passportPaymentBadge(p: PartyPassport): { text: string; cls: str
     default:
       return { text: 'Unpaid', cls: 'bg-slate-100 text-slate-700 ring-slate-300' }
   }
+}
+
+/** The other side's bank in one line: "City Bank, Feni · Karim 5551". */
+export function bankText(entry: {
+  bank_name: string | null
+  bank_branch: string | null
+  bank_account_name: string | null
+  bank_account_number: string | null
+}): string {
+  const account = entry.bank_account_number
+    ? ` · ${entry.bank_account_name ?? ''} ${entry.bank_account_number}`.trimEnd()
+    : ''
+  return `${entry.bank_name ?? ''}, ${entry.bank_branch ?? ''}${account}`
 }
 
 /** How money moved, in one line for a printed document: cash, bank (branch, account) or mobile. */

@@ -50,7 +50,6 @@ const ROUTE_NAMES = [
   'all-passports',
   'returned-passports',
   'medical',
-  'process',
   'unfit',
   'companies',
   'reference-report',
@@ -64,6 +63,10 @@ const ROUTE_NAMES = [
   'payment-report',
   'accounts-party-rates',
   'accounts-agent-payments',
+  'accounts-malaysia-agent-payments',
+  'accounts-malaysia-agents',
+  'accounts-bank-accounts',
+  'accounts-expense-types',
   'recruitment-agents',
   'agent-approvals',
   'agent-report',
@@ -137,8 +140,9 @@ describe('StaffLayout menu', () => {
         'Payment Report',
         'Company Report',
         'Reference Report',
-        'Agent Report',
-        'Agent Payments',
+        'Processing Agent Report',
+        'Processing Agent Payments',
+        'Malaysia Agent Payments',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -153,8 +157,9 @@ describe('StaffLayout menu', () => {
         'Payment Report',
         'Company Report',
         'Reference Report',
-        'Agent Report',
-        'Agent Payments',
+        'Processing Agent Report',
+        'Processing Agent Payments',
+        'Malaysia Agent Payments',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -166,7 +171,7 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
-        'Agent Report',
+        'Processing Agent Report',
         'All Passports',
         'Returned Passports',
         'Add Passport',
@@ -184,7 +189,7 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
-        'Agent Report',
+        'Processing Agent Report',
         'All Passports',
         'Returned Passports',
         'Add Passport',
@@ -208,8 +213,9 @@ describe('StaffLayout menu', () => {
         'Dashboard',
         'Company Report',
         'Reference Report',
-        'Agent Report',
-        'Agent Payments',
+        'Processing Agent Report',
+        'Processing Agent Payments',
+        'Malaysia Agent Payments',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
@@ -225,14 +231,18 @@ describe('StaffLayout menu', () => {
         'Payment Report',
         'Company Report',
         'Reference Report',
-        'Agent Report',
-        'Agent Payments',
+        'Processing Agent Report',
+        'Processing Agent Payments',
+        'Malaysia Agent Payments',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
         'Party Rates',
         'Cash Management',
         'Owner loans',
+        'Malaysia Agents',
+        'Bank Accounts',
+        'Expense Types',
         'Approvals',
         'Agent Change',
         'Users',
@@ -287,7 +297,7 @@ describe('StaffLayout menu', () => {
     await flushPromises()
 
     const nav = wrapper.get('nav[aria-label="Staff portal"]')
-    expect(nav.text()).not.toMatch(/process/i)
+    expect(nav.text()).not.toMatch(/\bprocess\b/i)
     expect(nav.find('[data-group]').exists()).toBe(false)
     // Every item is a direct child of the one list, like Medical.
     const items = nav.findAll(':scope > ul > li > a')
@@ -411,7 +421,7 @@ describe('StaffLayout menu', () => {
         .get('#nav-group-reports')
         .findAll('[data-label]')
         .map((l) => l.text()),
-    ).toEqual(['Company Report', 'Reference Report', 'Agent Report'])
+    ).toEqual(['Company Report', 'Reference Report', 'Processing Agent Report'])
     // Not loose in the menu any more.
     expect(wrapper.findAll('nav > ul > li > a [data-label]').map((l) => l.text())).not.toContain(
       'Company Report',
@@ -533,5 +543,15 @@ describe('StaffLayout menu', () => {
     expect(labels).toContain('Passport Entry List')
     expect(labels).not.toContain('Add Passport')
     expect(labels).not.toContain('Medical')
+  })
+})
+
+describe('StaffLayout menu links', () => {
+  // The menu test's own router lists these names; each must be a real page, or the menu's
+  // link throws and the whole staff layout goes blank (user, 2026-12-14: the accounts head's
+  // dashboard showed nothing while Bank Accounts had a link but no route).
+  it('points only at pages the app has', async () => {
+    const { default: appRouter } = await import('@/router')
+    expect(ROUTE_NAMES.filter((name) => !appRouter.hasRoute(name))).toEqual([])
   })
 })

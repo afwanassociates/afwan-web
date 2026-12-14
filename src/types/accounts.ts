@@ -1,5 +1,7 @@
+import type { CompanyBankAccountSummary } from '@/types/bankAccounts'
 import type { ReferenceSummary } from '@/types/passport'
 import type { AgentSummary } from '@/types/agents'
+import type { MalaysiaAgentSummary } from '@/types/malaysiaAgents'
 /** Types matching the afwan-api accounts contract (/api/accounts/…). */
 
 import type { CountryOption, CountrySummary } from '@/types/country'
@@ -69,6 +71,9 @@ export interface EditRequestItem {
   submitted_at: string | null
   return_reason: string | null
   decline_reason: string | null
+  /** Who approved (or declined) it, and when (Edit approval lists approved edits too). */
+  decided_by?: string | null
+  decided_at?: string | null
   entry: {
     type: EditableType
     id: number
@@ -82,7 +87,7 @@ export interface EditRequestItem {
     amount: number
     note: string | null
   }
-  /** What the edit changes, field by field. */
+  /** What the edit changes (or, once approved, changed), field by field. */
   changes: { field: string; from: string; to: string }[]
   can: { grant: boolean; decline: boolean; approve: boolean; send_back: boolean; edit: boolean }
 }
@@ -258,19 +263,8 @@ export type MobileBankingProvider =
   | 'islamic_wallet'
   | 'meghna_pay'
 
-/** What an expense (payment to an "other" payee) was spent on; labels in EXPENSE_CATEGORIES. */
-export type ExpenseCategory =
-  | 'office_rent'
-  | 'utility_bill'
-  | 'internet_phone'
-  | 'salary'
-  | 'tea_entertainment'
-  | 'transport'
-  | 'stationery'
-  | 'repair'
-  | 'government_fee'
-  | 'courier'
-  | 'other'
+/** What an expense was spent on: an expense type's key (the accounts head's Expense Types list). */
+export type ExpenseCategory = string
 
 /** Ledger totals of a party; closing_balance is positive when the party owes us. */
 export interface PartyTotals {
@@ -416,6 +410,8 @@ export interface CashReceipt extends ApprovalFields {
   owner_loan?: { id: number; payment_no: string } | null
   payment_method: PaymentMethod
   payment_method_label: string
+  /** Our bank account the money left from (payment) or came into (receipt); older ones: none. */
+  company_bank_account?: CompanyBankAccountSummary | null
   bank_name: string | null
   bank_branch: string | null
   bank_account_name: string | null
@@ -516,6 +512,8 @@ export interface CashReceiptPayload {
   country_code: string | null
   amount: number
   payment_method: PaymentMethod
+  /** Our bank account, for a bank entry. */
+  company_bank_account_id: number | null
   bank_name: string | null
   bank_branch: string | null
   bank_account_name: string | null
@@ -544,10 +542,11 @@ export interface CashReceiptTotals {
 /* ---------- Cash payments ---------- */
 
 /** Who a cash payment goes to: a party, an owner, or any other payee typed by name. */
-export type PayeeType = 'client' | 'owner' | 'other' | 'agent'
+export type PayeeType = 'client' | 'owner' | 'other' | 'agent' | 'malaysia_agent'
 
 /** Party: refund · owner: owner_loan (the company lends the owner money) · other: expense. */
-export type CashPaymentType = 'refund' | 'owner_loan' | 'expense' | 'agent_payment'
+export type CashPaymentType =
+  'refund' | 'owner_loan' | 'expense' | 'agent_payment' | 'malaysia_agent_payment'
 
 export interface CashPayment extends ApprovalFields {
   id: number
@@ -559,6 +558,8 @@ export interface CashPayment extends ApprovalFields {
   party: Pick<Party, 'id' | 'code' | 'type' | 'name' | 'mobile' | 'address'> | null
   /** The recruitment agent paid (payee_type agent). */
   agent?: AgentSummary | null
+  /** The Malaysia agent paid (payee_type malaysia_agent). */
+  malaysia_agent?: MalaysiaAgentSummary | null
   /** The party's name, or the typed payee name. */
   payee_name: string
   payment_type: CashPaymentType
@@ -570,6 +571,8 @@ export interface CashPayment extends ApprovalFields {
   amount: number
   payment_method: PaymentMethod
   payment_method_label: string
+  /** Our bank account the money left from (payment) or came into (receipt); older ones: none. */
+  company_bank_account?: CompanyBankAccountSummary | null
   bank_name: string | null
   bank_branch: string | null
   bank_account_name: string | null
@@ -600,6 +603,8 @@ export interface CashPaymentPayload {
   party_id: number | null
   /** The recruitment agent (payee_type agent). */
   recruitment_agent_id?: number | null
+  /** The Malaysia agent (payee_type malaysia_agent). */
+  malaysia_agent_id?: number | null
   payee_name: string | null
   payment_type: CashPaymentType
   expense_category: ExpenseCategory | null
@@ -607,6 +612,8 @@ export interface CashPaymentPayload {
   bill_no: string | null
   amount: number
   payment_method: PaymentMethod
+  /** Our bank account, for a bank entry. */
+  company_bank_account_id: number | null
   bank_name: string | null
   bank_branch: string | null
   bank_account_name: string | null
@@ -743,6 +750,8 @@ export interface FinanceSummary {
     owner_loans: number
     /** Part payments to recruitment agents (older API versions do not send it). */
     agent_payments?: number
+    /** Part payments to Malaysia agents (older API versions do not send it). */
+    malaysia_agent_payments?: number
   }
   /** What the company spent: expense payments plus approved owner loan bills. */
   total_expenses: number

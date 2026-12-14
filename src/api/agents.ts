@@ -4,6 +4,8 @@ import type { Paginated } from '@/types/auth'
 import type { CashPayment } from '@/types/accounts'
 import type {
   AgentAssignment,
+  AgentGroup,
+  AgentGroupRow,
   AgentMoneyCards,
   AgentPaymentsRow,
   AgentReport,
@@ -89,6 +91,18 @@ export async function bulkAssignAgent(
       passport_ids: passportIds,
     },
   )
+  return data.data
+}
+
+/** A group of passports sent together (bulk assign): its medical list for printing. */
+/** Every processing agent group, newest first (the Medical Groups page). */
+export async function listAgentGroups(): Promise<AgentGroupRow[]> {
+  const { data } = await api.get<{ data: AgentGroupRow[] }>(`${DATA_ENTRY}/agent-groups`)
+  return data.data
+}
+
+export async function fetchAgentGroup(id: number): Promise<AgentGroup> {
+  const { data } = await api.get<{ data: AgentGroup }>(`${DATA_ENTRY}/agent-groups/${id}`)
   return data.data
 }
 

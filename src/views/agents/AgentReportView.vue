@@ -17,7 +17,7 @@ import type { AgentBucket, AgentReport, AgentReportPassport, AgentSummary } from
  * (?agent=<id>|none&bucket=<bucket>). No money here.
  */
 const HEADING = {
-  title: 'Recruitment Agent Report',
+  title: 'Processing Agent Report',
   subtitle: 'Passports per agent at every step, entry to flight. Click a number to see them.',
 }
 usePageHeading(() => HEADING)
@@ -389,7 +389,7 @@ const cellLink =
           </table>
         </div>
         <p v-if="report.agents.length === 0" class="py-6 text-center text-muted">
-          No recruitment agents yet.
+          No processing agents yet.
         </p>
         <ListPager
           v-else

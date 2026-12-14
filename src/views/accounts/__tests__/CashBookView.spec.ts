@@ -141,6 +141,7 @@ describe('Cash section', () => {
       'Refunds ৳ 0.00',
       'Owner loans ৳ 5,000.00',
       'Recruitment Agent payments ৳ 0.00',
+      'Malaysia Agent payments ৳ 0.00',
     ])
     expect(wrapper.find('[data-closing="expenses"]').text()).toMatch(/Total Expenses\s*৳ 6,800.00/)
     expect(wrapper.find('[data-closing="cash"]').text()).toMatch(

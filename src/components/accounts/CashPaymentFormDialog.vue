@@ -10,14 +10,10 @@ import {
   updateCashPayment,
 } from '@/api/accounts'
 import { searchAgents } from '@/api/agents'
+import { searchMalaysiaAgents } from '@/api/malaysiaAgents'
+import BankTransferFields from '@/components/accounts/BankTransferFields.vue'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
-import {
-  CASH_CONTEXT,
-  checkMobileBanking,
-  EXPENSE_CATEGORIES,
-  formatMoney,
-  parseAmount,
-} from '@/lib/accounts'
+import { CASH_CONTEXT, checkMobileBanking, formatMoney, parseAmount } from '@/lib/accounts'
 import { businessToday } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import type {
@@ -31,6 +27,8 @@ import type {
   PaymentMethod,
 } from '@/types/accounts'
 import type { AgentSummary } from '@/types/agents'
+import type { MalaysiaAgentSummary } from '@/types/malaysiaAgents'
+import { useExpenseTypes } from '@/composables/useExpenseTypes'
 
 /** Partner agents only: the company never pays its Own agent. */
 const searchPartnerAgents = (q?: string) => searchAgents(q, true)
@@ -57,6 +55,8 @@ const props = defineProps<{
   presetPayeeType?: PayeeType
   /** The recruitment agent to pay (from the agent ledger). */
   presetAgent?: AgentSummary | null
+  /** The Malaysia agent to pay (from the Malaysia agent ledger). */
+  presetMalaysiaAgent?: MalaysiaAgentSummary | null
 }>()
 const emit = defineEmits<{
   saved: [payment: CashPayment, created: boolean]
@@ -69,9 +69,10 @@ const id = useId()
 
 const PAYEES = [
   { value: 'client', label: 'Party / Client' },
+  { value: 'malaysia_agent', label: 'Malaysia Agent' },
+  { value: 'agent', label: 'Recruitment Agent' },
   { value: 'owner', label: 'Company owner' },
   { value: 'other', label: 'Other' },
-  { value: 'agent', label: 'Recruitment Agent' },
 ] as const
 
 const TYPES: Record<PayeeType, { value: CashPaymentType; label: string; hint: string }[]> = {
@@ -90,7 +91,15 @@ const TYPES: Record<PayeeType, { value: CashPaymentType; label: string; hint: st
     {
       value: 'agent_payment',
       label: 'Recruitment Agent payment',
-      hint: 'A part payment to the recruitment agent (any amount). It shows on the Agent Payments page.',
+      hint: 'A part payment to the recruitment agent (any amount). It shows on the Processing Agent Payments page.',
+    },
+  ],
+  // Malaysia agents: like recruitment agents, a part payment of any amount.
+  malaysia_agent: [
+    {
+      value: 'malaysia_agent_payment',
+      label: 'Malaysia Agent payment',
+      hint: 'A part payment to the Malaysia agent (any amount). It shows on the Malaysia Agent Payments page.',
     },
   ],
 }
@@ -98,14 +107,24 @@ const TYPES: Record<PayeeType, { value: CashPaymentType; label: string; hint: st
 const payeeType = ref<PayeeType>('client')
 const party = ref<Payee | null>(null)
 const agent = ref<AgentSummary | null>(null)
+const malaysiaAgent = ref<MalaysiaAgentSummary | null>(null)
 const payeeName = ref('')
 const paymentType = ref<CashPaymentType>('refund')
 const purpose = ref('')
 const expenseCategory = ref<ExpenseCategory | ''>('')
+const { options: expenseTypes } = useExpenseTypes(() =>
+  props.payment?.expense_category
+    ? {
+        value: props.payment.expense_category,
+        label: props.payment.expense_category_label ?? props.payment.expense_category,
+      }
+    : null,
+)
 const billNo = ref('')
 const amount = ref<string | number>('')
 const date = ref('')
 const method = ref<PaymentMethod | ''>('')
+const companyBankAccountId = ref<number | null>(null)
 const bankName = ref('')
 const bankBranch = ref('')
 const bankAccountName = ref('')
@@ -188,6 +207,7 @@ watch(open, (isOpen) => {
   payeeType.value = p?.payee_type ?? preset?.type ?? props.presetPayeeType ?? 'client'
   party.value = preset
   agent.value = p?.agent ?? props.presetAgent ?? null
+  malaysiaAgent.value = p?.malaysia_agent ?? props.presetMalaysiaAgent ?? null
   payeeName.value = p && !p.party ? p.payee_name : ''
   paymentType.value = p?.payment_type ?? TYPES[payeeType.value][0]!.value
   purpose.value = p?.purpose ?? ''
@@ -196,6 +216,7 @@ watch(open, (isOpen) => {
   amount.value = p ? p.amount.toFixed(2) : ''
   date.value = p?.date ?? businessToday()
   method.value = p?.payment_method ?? ''
+  companyBankAccountId.value = p?.company_bank_account?.id ?? null
   bankName.value = p?.bank_name ?? ''
   bankBranch.value = p?.bank_branch ?? ''
   bankAccountName.value = p?.bank_account_name ?? ''
@@ -215,6 +236,7 @@ function setPayeeType(type: PayeeType) {
   payeeType.value = type
   party.value = null
   agent.value = null
+  malaysiaAgent.value = null
   paymentType.value = TYPES[type][0]!.value
 }
 
@@ -222,6 +244,8 @@ const fetchPayees = (q: string): Promise<Payee[]> =>
   searchParties(payeeType.value === 'owner' ? 'owner' : 'client', q)
 const payeeSubtitle = (p: Payee) => `${p.code} · ${p.mobile}`
 const agentSubtitle = (a: AgentSummary) => `${a.code} · RL ${a.rl_number}`
+const malaysiaAgentSubtitle = (a: MalaysiaAgentSummary) =>
+  a.phone ? `${a.code} · ${a.phone}` : a.code
 
 const squish = (value: string) => value.trim().replace(/\s+/g, ' ')
 
@@ -230,6 +254,7 @@ async function save() {
   banner.value = null
   const isOther = payeeType.value === 'other'
   const isAgent = payeeType.value === 'agent'
+  const isMalaysiaAgent = payeeType.value === 'malaysia_agent'
   const e: Record<string, string> = {}
   if (isOther) {
     if (!squish(payeeName.value)) e.payee_name = 'Enter the name of who you paid.'
@@ -237,6 +262,8 @@ async function save() {
     if (!squish(purpose.value)) e.purpose = 'Enter the purpose (e.g. October rent).'
   } else if (isAgent) {
     if (!agent.value) e.recruitment_agent_id = 'Choose the recruitment agent.'
+  } else if (isMalaysiaAgent) {
+    if (!malaysiaAgent.value) e.malaysia_agent_id = 'Choose the Malaysia agent.'
   } else if (!party.value) {
     e.party_id = `Choose the ${payeeType.value === 'owner' ? 'owner' : 'party'}.`
   }
@@ -246,6 +273,8 @@ async function save() {
   if (method.value && parsed.error) e.amount = parsed.error
   if (!method.value) e.payment_method = 'Choose how the money was paid.'
   if (method.value === 'bank') {
+    if (!companyBankAccountId.value)
+      e.company_bank_account_id = 'Choose our bank account the money was paid from.'
     if (!squish(bankName.value)) e.bank_name = 'Enter the bank name.'
     if (!squish(bankBranch.value)) e.bank_branch = 'Enter the branch name.'
     if (!squish(bankAccountName.value)) e.bank_account_name = 'Enter the bank account name.'
@@ -275,8 +304,9 @@ async function save() {
   const payload = {
     date: date.value,
     payee_type: payeeType.value,
-    party_id: isOther || isAgent ? null : party.value!.id,
+    party_id: isOther || isAgent || isMalaysiaAgent ? null : party.value!.id,
     recruitment_agent_id: isAgent ? agent.value!.id : null,
+    malaysia_agent_id: isMalaysiaAgent ? malaysiaAgent.value!.id : null,
     payee_name: isOther ? squish(payeeName.value) : null,
     payment_type: paymentType.value,
     expense_category: isOther ? (expenseCategory.value as ExpenseCategory) : null,
@@ -284,6 +314,7 @@ async function save() {
     bill_no: isOther ? squish(billNo.value) || null : null,
     amount: parsed.amount!,
     payment_method: method.value as PaymentMethod,
+    company_bank_account_id: isBank ? companyBankAccountId.value : null,
     bank_name: isBank ? squish(bankName.value) : null,
     bank_branch: isBank ? squish(bankBranch.value) : null,
     bank_account_name: isBank ? squish(bankAccountName.value) : null,
@@ -402,7 +433,7 @@ const segment = (active: boolean) =>
               :aria-invalid="errors.expense_category ? 'true' : undefined"
             >
               <option value="" disabled>Choose what it was for</option>
-              <option v-for="c in EXPENSE_CATEGORIES" :key="c.value" :value="c.value">
+              <option v-for="c in expenseTypes" :key="c.value" :value="c.value">
                 {{ c.label }}
               </option>
             </select>
@@ -452,6 +483,19 @@ const segment = (active: boolean) =>
             placeholder="Search name, ID or RL number"
             :subtitle-of="agentSubtitle"
             :error="errors.recruitment_agent_id"
+            required
+          />
+        </div>
+      </template>
+      <template v-else-if="payeeType === 'malaysia_agent'">
+        <div data-field="malaysia_agent_id">
+          <SearchSelect
+            v-model="malaysiaAgent"
+            :fetch="searchMalaysiaAgents"
+            label="Malaysia Agent"
+            placeholder="Search name, ID or phone"
+            :subtitle-of="malaysiaAgentSubtitle"
+            :error="errors.malaysia_agent_id"
             required
           />
         </div>
@@ -602,75 +646,17 @@ const segment = (active: boolean) =>
         </p>
       </fieldset>
 
-      <div v-if="method === 'bank'" class="grid gap-4 sm:grid-cols-2">
-        <div data-field="bank_account_name">
-          <label :for="`${id}-account-name`" class="block text-sm font-medium text-slate-700">
-            Bank account name<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-account-name`"
-            v-model="bankAccountName"
-            type="text"
-            maxlength="150"
-            autocomplete="off"
-            :class="[inputClass, border('bank_account_name')]"
-            :aria-invalid="errors.bank_account_name ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_account_name" class="mt-1 text-sm text-red-700">
-            {{ errors.bank_account_name }}
-          </p>
-        </div>
-        <div data-field="bank_account_number">
-          <label :for="`${id}-account-number`" class="block text-sm font-medium text-slate-700">
-            Bank account number<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-account-number`"
-            v-model="bankAccountNumber"
-            type="text"
-            inputmode="numeric"
-            maxlength="40"
-            autocomplete="off"
-            :class="[inputClass, border('bank_account_number'), 'tabular-nums']"
-            :aria-invalid="errors.bank_account_number ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_account_number" class="mt-1 text-sm text-red-700">
-            {{ errors.bank_account_number }}
-          </p>
-        </div>
-        <div data-field="bank_name">
-          <label :for="`${id}-bank`" class="block text-sm font-medium text-slate-700">
-            Bank name<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-bank`"
-            v-model="bankName"
-            type="text"
-            maxlength="150"
-            autocomplete="off"
-            :class="[inputClass, border('bank_name')]"
-            :aria-invalid="errors.bank_name ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_name" class="mt-1 text-sm text-red-700">{{ errors.bank_name }}</p>
-        </div>
-        <div data-field="bank_branch">
-          <label :for="`${id}-branch`" class="block text-sm font-medium text-slate-700">
-            Branch name<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-branch`"
-            v-model="bankBranch"
-            type="text"
-            maxlength="150"
-            autocomplete="off"
-            :class="[inputClass, border('bank_branch')]"
-            :aria-invalid="errors.bank_branch ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_branch" class="mt-1 text-sm text-red-700">
-            {{ errors.bank_branch }}
-          </p>
-        </div>
-      </div>
+      <BankTransferFields
+        v-if="method === 'bank'"
+        v-model:account-id="companyBankAccountId"
+        v-model:bank-name="bankName"
+        v-model:bank-branch="bankBranch"
+        v-model:account-name="bankAccountName"
+        v-model:account-number="bankAccountNumber"
+        direction="payment"
+        :errors="errors"
+        :current="payment?.company_bank_account ?? null"
+      />
 
       <MobileBankingFields
         v-if="method === 'mobile_banking'"

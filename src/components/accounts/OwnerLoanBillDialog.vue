@@ -3,7 +3,8 @@ import { computed, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
 import ScanFileInput from '@/components/ScanFileInput.vue'
 import { createOwnerLoanBill, updateOwnerLoanBill } from '@/api/accounts'
-import { EXPENSE_CATEGORIES, formatMoney, parseAmount } from '@/lib/accounts'
+import { formatMoney, parseAmount } from '@/lib/accounts'
+import { useExpenseTypes } from '@/composables/useExpenseTypes'
 import { businessToday } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import type { ExpenseCategory, OwnerLoan, OwnerLoanBill } from '@/types/accounts'
@@ -22,6 +23,11 @@ const id = useId()
 
 const date = ref('')
 const category = ref<ExpenseCategory | ''>('')
+const { options: expenseTypes } = useExpenseTypes(() =>
+  props.bill
+    ? { value: props.bill.expense_category, label: props.bill.expense_category_label }
+    : null,
+)
 const purpose = ref('')
 const billNo = ref('')
 const amount = ref<string | number>('')
@@ -138,7 +144,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
             :aria-invalid="errors.expense_category ? 'true' : undefined"
           >
             <option value="" disabled>Choose…</option>
-            <option v-for="c in EXPENSE_CATEGORIES" :key="c.value" :value="c.value">
+            <option v-for="c in expenseTypes" :key="c.value" :value="c.value">
               {{ c.label }}
             </option>
           </select>

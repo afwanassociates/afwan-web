@@ -7,6 +7,13 @@ import { listCashPayments, type CashPaymentPage } from '@/api/accounts'
 import { useAuthStore } from '@/stores/auth'
 import { makeUser } from '@/test/helpers'
 
+vi.mock('@/api/expenseTypes', () => ({
+  lookupExpenseTypes: vi.fn().mockResolvedValue([
+    { value: 'office_rent', label: 'Office rent' },
+    { value: 'utility_bill', label: 'Utility bill (electricity, water, gas)' },
+    { value: 'other', label: 'Other' },
+  ]),
+}))
 vi.mock('@/api/accounts', () => ({
   deleteCashPayment: vi.fn(),
   fetchParty: vi.fn(),

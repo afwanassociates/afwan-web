@@ -9,6 +9,13 @@ import { httpError, makeUser } from '@/test/helpers'
 import type { Expense, ExpenseTotals } from '@/types/accounts'
 import type { Paginated } from '@/types/auth'
 
+vi.mock('@/api/expenseTypes', () => ({
+  lookupExpenseTypes: vi.fn().mockResolvedValue([
+    { value: 'office_rent', label: 'Office rent' },
+    { value: 'utility_bill', label: 'Utility bill (electricity, water, gas)' },
+    { value: 'other', label: 'Other' },
+  ]),
+}))
 vi.mock('@/api/accounts', () => ({
   listExpenses: vi.fn(),
   downloadExpensesCsv: vi.fn(),

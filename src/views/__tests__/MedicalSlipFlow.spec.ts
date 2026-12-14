@@ -84,6 +84,7 @@ async function mountAt(path: string, role: Role = 'data_entry') {
       { path: '/passports', name: 'passports', component: PassportListView },
       { path: '/medical', name: 'medical', component: MedicalView },
       { path: '/passports/new', name: 'passport-new', component: Empty },
+      { path: '/agent-groups', name: 'agent-groups', component: Empty },
       { path: '/passports/:id', name: 'passport-detail', component: Empty },
       { path: '/passports/:id/edit', name: 'passport-edit', component: Empty },
       { path: '/all-passports', name: 'all-passports', component: Empty },

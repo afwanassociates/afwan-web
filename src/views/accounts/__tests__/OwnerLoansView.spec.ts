@@ -8,6 +8,13 @@ import { deleteOwnerLoanBill, getOwnerLoans } from '@/api/accounts'
 import { httpError, makeUser } from '@/test/helpers'
 import type { OwnerLoan, OwnerLoanBill, OwnerLoanReport } from '@/types/accounts'
 
+vi.mock('@/api/expenseTypes', () => ({
+  lookupExpenseTypes: vi.fn().mockResolvedValue([
+    { value: 'office_rent', label: 'Office rent' },
+    { value: 'utility_bill', label: 'Utility bill (electricity, water, gas)' },
+    { value: 'other', label: 'Other' },
+  ]),
+}))
 vi.mock('@/api/accounts', () => ({
   getOwnerLoans: vi.fn(),
   deleteOwnerLoanBill: vi.fn(),

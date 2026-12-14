@@ -120,7 +120,7 @@ const actionClass =
           <RouterLink
             :to="{ name: 'agent-report' }"
             class="font-semibold text-primary-700 underline underline-offset-2"
-            >Recruitment Agent report</RouterLink
+            >Processing Agent Report</RouterLink
           >
         </p>
       </div>

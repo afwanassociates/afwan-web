@@ -10,7 +10,9 @@ import {
   updateCashReceipt,
   submitEntryEdit,
 } from '@/api/accounts'
+import BankTransferFields from '@/components/accounts/BankTransferFields.vue'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
+import { useLastBankFill } from '@/composables/useLastBankFill'
 import ReceiptPassportPicker, {
   type PassportSelection,
 } from '@/components/accounts/ReceiptPassportPicker.vue'
@@ -71,6 +73,7 @@ const countryCode = ref('')
 const amount = ref<string | number>('')
 const date = ref('')
 const method = ref<PaymentMethod | ''>('')
+const companyBankAccountId = ref<number | null>(null)
 const bankName = ref('')
 const bankBranch = ref('')
 const bankAccountName = ref('')
@@ -153,6 +156,8 @@ watch(open, (isOpen) => {
   date.value = r?.date ?? businessToday()
   // A new receipt starts at cash in hand.
   method.value = r?.payment_method ?? 'cash'
+  companyBankAccountId.value = r?.company_bank_account?.id ?? null
+  lastBank.reset()
   bankName.value = r?.bank_name ?? ''
   bankBranch.value = r?.bank_branch ?? ''
   bankAccountName.value = r?.bank_account_name ?? ''
@@ -200,6 +205,15 @@ const openLoans = computed(() =>
 const chosenLoan = computed(() => openLoans.value.find((l) => l.id === loanId.value) ?? null)
 
 let loansRequest = 0
+/* The sender's bank from this party's last bank receipt (user, 2026-12-14); not when editing. */
+const lastBank = useLastBankFill(
+  { bankName, bankBranch, accountName: bankAccountName, accountNumber: bankAccountNumber },
+  () => (party.value ? { for: 'receipt', party_id: party.value.id } : null),
+  [method, () => party.value?.id],
+  () => open.value && method.value === 'bank' && !props.receipt,
+  "Filled from this party's last bank receipt; change it if needed.",
+)
+
 watch(
   () => [open.value, isLoanReturn.value, party.value?.id] as const,
   async ([isOpen, isReturn, ownerId]) => {
@@ -305,6 +319,8 @@ async function save() {
       e.amount = `Only ৳ ${formatMoney(available(chosenLoan.value))} is outstanding on loan ${chosenLoan.value.payment_no}.`
   }
   if (method.value === 'bank') {
+    if (!companyBankAccountId.value)
+      e.company_bank_account_id = 'Choose our bank account the money came into.'
     if (!squish(bankName.value)) e.bank_name = 'Enter the bank name.'
     if (!squish(bankBranch.value)) e.bank_branch = 'Enter the branch name.'
     if (!squish(bankAccountName.value)) e.bank_account_name = 'Enter the bank account name.'
@@ -336,6 +352,7 @@ async function save() {
     country_code: isRecruitment ? countryCode.value : null,
     amount: parsed.amount!,
     payment_method: method.value as PaymentMethod,
+    company_bank_account_id: isBank ? companyBankAccountId.value : null,
     bank_name: isBank ? squish(bankName.value) : null,
     bank_branch: isBank ? squish(bankBranch.value) : null,
     bank_account_name: isBank ? squish(bankAccountName.value) : null,
@@ -626,75 +643,18 @@ const segment = (active: boolean) =>
         </p>
       </fieldset>
 
-      <div v-if="method === 'bank'" class="grid gap-4 sm:grid-cols-2">
-        <div data-field="bank_account_name">
-          <label :for="`${id}-account-name`" class="block text-sm font-medium text-slate-700">
-            Bank account name<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-account-name`"
-            v-model="bankAccountName"
-            type="text"
-            maxlength="150"
-            autocomplete="off"
-            :class="[inputClass, border('bank_account_name')]"
-            :aria-invalid="errors.bank_account_name ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_account_name" class="mt-1 text-sm text-red-700">
-            {{ errors.bank_account_name }}
-          </p>
-        </div>
-        <div data-field="bank_account_number">
-          <label :for="`${id}-account-number`" class="block text-sm font-medium text-slate-700">
-            Bank account number<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-account-number`"
-            v-model="bankAccountNumber"
-            type="text"
-            inputmode="numeric"
-            maxlength="40"
-            autocomplete="off"
-            :class="[inputClass, border('bank_account_number'), 'tabular-nums']"
-            :aria-invalid="errors.bank_account_number ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_account_number" class="mt-1 text-sm text-red-700">
-            {{ errors.bank_account_number }}
-          </p>
-        </div>
-        <div data-field="bank_name">
-          <label :for="`${id}-bank`" class="block text-sm font-medium text-slate-700">
-            Bank name<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-bank`"
-            v-model="bankName"
-            type="text"
-            maxlength="150"
-            autocomplete="off"
-            :class="[inputClass, border('bank_name')]"
-            :aria-invalid="errors.bank_name ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_name" class="mt-1 text-sm text-red-700">{{ errors.bank_name }}</p>
-        </div>
-        <div data-field="bank_branch">
-          <label :for="`${id}-branch`" class="block text-sm font-medium text-slate-700">
-            Branch name<span class="text-red-700" aria-hidden="true"> *</span>
-          </label>
-          <input
-            :id="`${id}-branch`"
-            v-model="bankBranch"
-            type="text"
-            maxlength="150"
-            autocomplete="off"
-            :class="[inputClass, border('bank_branch')]"
-            :aria-invalid="errors.bank_branch ? 'true' : undefined"
-          />
-          <p v-if="errors.bank_branch" class="mt-1 text-sm text-red-700">
-            {{ errors.bank_branch }}
-          </p>
-        </div>
-      </div>
+      <BankTransferFields
+        v-if="method === 'bank'"
+        v-model:account-id="companyBankAccountId"
+        v-model:bank-name="bankName"
+        v-model:bank-branch="bankBranch"
+        v-model:account-name="bankAccountName"
+        v-model:account-number="bankAccountNumber"
+        direction="receipt"
+        :errors="errors"
+        :current="receipt?.company_bank_account ?? null"
+        :filled-note="lastBank.filledNote.value"
+      />
 
       <MobileBankingFields
         v-if="method === 'mobile_banking'"

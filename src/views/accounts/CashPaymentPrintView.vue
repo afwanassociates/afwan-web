@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import PrintDocument from '@/components/accounts/PrintDocument.vue'
 import { fetchCashPayment } from '@/api/accounts'
 import { company } from '@/data/company'
-import { paymentMethodText } from '@/lib/accounts'
+import { bankText, paymentMethodText } from '@/lib/accounts'
 import { errorMessage } from '@/lib/errors'
 import type { CashPayment } from '@/types/accounts'
 
@@ -56,7 +56,7 @@ const doc = computed(() => {
 /** The payee's code and contact: a party's or owner's, or an agent's RL number. */
 const payeeCode = computed(() => {
   const p = payment.value
-  const code = p?.party?.code ?? p?.agent?.code ?? null
+  const code = p?.party?.code ?? p?.agent?.code ?? p?.malaysia_agent?.code ?? null
   // An agent's payee name already ends with its code: "Harmony Agency (AG-002)".
   return code && !p!.payee_name.includes(code) ? code : null
 })
@@ -64,6 +64,7 @@ const payeeContact = computed(() => {
   const p = payment.value
   if (!p) return ''
   if (p.agent) return p.agent.rl_number ?? ''
+  if (p.malaysia_agent) return p.malaysia_agent.phone ? `Phone: ${p.malaysia_agent.phone}` : ''
   return [p.party?.mobile ? `Mobile: ${p.party.mobile}` : null, p.party?.address]
     .filter(Boolean)
     .join(' · ')
@@ -94,7 +95,21 @@ const forText = computed(() => {
 
     <dl v-if="payment" class="mt-5 grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5">
       <dt class="text-slate-500">Paid by</dt>
-      <dd data-paid-by>{{ paymentMethodText(payment) }}</dd>
+      <dd data-paid-by>
+        {{
+          payment.payment_method === 'bank'
+            ? payment.payment_method_label
+            : paymentMethodText(payment)
+        }}
+      </dd>
+      <template v-if="payment.payment_method === 'bank' && payment.company_bank_account">
+        <dt class="text-slate-500">From our account</dt>
+        <dd data-our-account>{{ payment.company_bank_account.label }}</dd>
+      </template>
+      <template v-if="payment.payment_method === 'bank'">
+        <dt class="text-slate-500">Receiver bank</dt>
+        <dd data-other-bank>{{ bankText(payment) }}</dd>
+      </template>
       <dt class="text-slate-500">For</dt>
       <dd data-for>{{ forText }}</dd>
       <template v-if="payment.purpose">

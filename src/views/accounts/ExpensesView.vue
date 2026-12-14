@@ -9,7 +9,8 @@ import SearchFilterPanel from '@/components/accounts/SearchFilterPanel.vue'
 import { downloadExpensesCsv, listExpenses } from '@/api/accounts'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
-import { EXPENSE_CATEGORIES, formatMoney } from '@/lib/accounts'
+import { formatMoney } from '@/lib/accounts'
+import { useExpenseTypes } from '@/composables/useExpenseTypes'
 import { openBillCopy } from '@/lib/billCopy'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
@@ -42,7 +43,8 @@ interface Filters {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const ymd = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '')
-const CATEGORY_VALUES = EXPENSE_CATEGORIES.map((c) => c.value) as string[]
+/** An expense type's key (the API checks it is in the list). */
+const CATEGORY_KEY = /^[a-z0-9_]{1,30}$/
 
 const filters = computed<Filters>(() => {
   const page = Number(text(route.query.page))
@@ -52,7 +54,7 @@ const filters = computed<Filters>(() => {
     q: text(route.query.q).trim(),
     from: ymd(text(route.query.from)),
     to: ymd(text(route.query.to)),
-    category: CATEGORY_VALUES.includes(category) ? (category as ExpenseCategory) : '',
+    category: CATEGORY_KEY.test(category) ? category : '',
     source: source === 'direct' || source === 'owner_loan' ? source : '',
     page: Number.isInteger(page) && page > 1 ? page : 1,
   }
@@ -87,6 +89,14 @@ const from = filterModel('from')
 const to = filterModel('to')
 const category = filterModel('category')
 const source = filterModel('source')
+
+/** Active types, plus the chosen one if it was deactivated (its name from the totals). */
+const { options: expenseTypes } = useExpenseTypes(() => {
+  const key = filters.value.category
+  if (!key) return null
+  const total = list.value?.meta.totals.by_category.find((c) => c.category === key)
+  return { value: key, label: total?.label ?? key }
+})
 
 const search = ref(filters.value.q)
 const debounced = useDebounce(
@@ -298,7 +308,7 @@ const inputClass =
             </label>
             <select :id="ids.category" v-model="category" :class="inputClass" data-category-filter>
               <option value="">All</option>
-              <option v-for="c in EXPENSE_CATEGORIES" :key="c.value" :value="c.value">
+              <option v-for="c in expenseTypes" :key="c.value" :value="c.value">
                 {{ c.label }}
               </option>
             </select>

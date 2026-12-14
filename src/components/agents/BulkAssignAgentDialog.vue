@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import { computed, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
@@ -204,7 +205,7 @@ async function save() {
   banner.value = null
   const e: Record<string, string> = {}
   if (!selected.value.size) e.passport_ids = 'Tick at least one passport.'
-  if (!agent.value) e.recruitment_agent_id = 'Choose the recruitment agent.'
+  if (!agent.value) e.recruitment_agent_id = 'Choose the processing agent.'
   if (!date.value) e.assigned_date = 'Enter the date the passports went to the agent.'
   else if (date.value > today) e.assigned_date = 'The date cannot be in the future.'
   errors.value = e
@@ -219,7 +220,9 @@ async function save() {
     })
     result.value = done
     if (done.updated.length)
-      toast.success(`${done.updated.length} passport(s) sent to the Operations Head for approval.`)
+      toast.success(
+        `${done.group ? `${done.group.name}: ` : ''}${done.updated.length} passport(s) sent to the Operations Head for approval.`,
+      )
     emit('saved')
     selected.value = new Set()
     known.value = new Map()
@@ -230,7 +233,7 @@ async function save() {
       errors.value = fieldErrors(error)
       if (Object.keys(errors.value).length === 0) banner.value = errorMessage(error)
     } else if (status === 403) {
-      banner.value = 'Only the data entry team assigns recruitment agents.'
+      banner.value = 'Only the data entry team assigns processing agents.'
     } else if (status !== 401) {
       banner.value = errorMessage(error, 'Could not assign the agent. Please try again.')
     }
@@ -247,7 +250,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
 <template>
   <BaseDialog
     v-model:open="open"
-    title="Assign recruitment agent to many passports"
+    title="Assign processing agent to many passports"
     :busy="isSaving"
     wide
   >
@@ -266,7 +269,29 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
       data-bulk-result
     >
       <p class="font-semibold text-ink">
+        <template v-if="result.group">{{ result.group.name }}: </template>
         {{ result.updated.length }} sent for approval · {{ result.skipped.length }} skipped
+      </p>
+      <!-- The group's medical list, agent copy or office copy (new tab). -->
+      <p v-if="result.group" class="mt-1 flex flex-wrap gap-x-4 gap-y-1" data-group-links>
+        <RouterLink
+          :to="{ name: 'agent-group-print', params: { id: result.group.id } }"
+          target="_blank"
+          class="font-semibold text-primary-700 underline underline-offset-2"
+          data-print-with-agent
+          >Print medical list (agent copy)</RouterLink
+        >
+        <RouterLink
+          :to="{
+            name: 'agent-group-print',
+            params: { id: result.group.id },
+            query: { copy: 'office' },
+          }"
+          target="_blank"
+          class="font-semibold text-primary-700 underline underline-offset-2"
+          data-print-without-agent
+          >Print medical list (office copy)</RouterLink
+        >
       </p>
       <ul v-if="result.skipped.length" class="mt-1 list-disc space-y-0.5 pl-5 text-red-800">
         <li v-for="row in result.skipped" :key="row.id">
@@ -279,7 +304,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
       <!-- 1. The agent and the date -->
       <section aria-labelledby="bulk-agent-heading">
         <h3 id="bulk-agent-heading" class="text-sm font-semibold tracking-wide text-ink uppercase">
-          1. Agent and date
+          1. Processing agent and date
         </h3>
         <div class="mt-3 grid gap-4 sm:grid-cols-2">
           <div data-field="recruitment_agent_id">
@@ -287,7 +312,7 @@ const border = (field: string) => (errors.value[field] ? 'border-red-500' : 'bor
               v-model="agent"
               :fetch="searchAgents"
               :subtitle-of="subtitle"
-              label="Recruitment Agent"
+              label="Processing Agent"
               placeholder="Search name, ID or RL number"
               :error="errors.recruitment_agent_id"
               required

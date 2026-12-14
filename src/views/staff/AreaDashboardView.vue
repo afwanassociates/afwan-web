@@ -44,13 +44,13 @@ const SUMMARY_CARDS: { key: SummaryKey; label: string; tone: string }[] = [
     tone: 'border-primary-200 border-l-primary-600 text-primary-900',
   },
   {
-    key: 'not_started',
-    label: 'Not started',
-    tone: 'border-slate-200 border-l-slate-500 text-slate-800',
+    key: 'ready_for_medical',
+    label: 'Ready for medical',
+    tone: 'border-teal-200 border-l-teal-600 text-teal-900',
   },
   {
     key: 'medical_pending',
-    label: 'Medical pending',
+    label: 'Medical slip',
     tone: 'border-amber-200 border-l-amber-500 text-amber-900',
   },
   {

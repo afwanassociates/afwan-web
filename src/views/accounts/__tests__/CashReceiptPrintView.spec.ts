@@ -28,6 +28,15 @@ function receipt(overrides: Partial<CashReceipt> = {}): CashReceipt {
     amount: 125000,
     payment_method: 'bank',
     payment_method_label: 'Bank',
+    company_bank_account: {
+      id: 4,
+      bank_name: 'Dutch-Bangla Bank',
+      branch: 'Motijheel',
+      account_name: 'Afwan Associates',
+      account_number: '1001001001',
+      held_by: null,
+      label: 'Dutch-Bangla Bank, Motijheel · 1001001001 (Afwan Associates)',
+    },
     bank_name: 'City Bank',
     bank_branch: 'Gulshan',
     bank_account_name: 'Afwan Associates Ltd',
@@ -101,8 +110,13 @@ describe('CashReceiptPrintView', () => {
     expect(page.get('[data-amount-words]').text()).toContain(
       'Taka One Lakh Twenty-Five Thousand Only',
     )
-    expect(page.get('[data-paid-by]').text()).toBe(
-      'Bank: City Bank, Gulshan · Afwan Associates Ltd 1234567890',
+    // A bank receipt: the sender's bank, and our account it came into.
+    expect(page.get('[data-paid-by]').text()).toBe('Bank')
+    expect(page.get('[data-other-bank]').text()).toBe(
+      'City Bank, Gulshan · Afwan Associates Ltd 1234567890',
+    )
+    expect(page.get('[data-our-account]').text()).toBe(
+      'Dutch-Bangla Bank, Motijheel · 1001001001 (Afwan Associates)',
     )
     expect(page.get('[data-for]').text()).toBe('Recruitment · Malaysia')
 

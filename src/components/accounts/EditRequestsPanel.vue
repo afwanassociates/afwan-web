@@ -16,6 +16,9 @@ import type { EditableType, EditRequestItem, EditRequestStage } from '@/types/ac
  * entry; its changes wait here (Edit approval) until the super admin approves them, sends them
  * back to be fixed, or declines. Until approved, the entry counts as it was.
  *
+ * Approved edits stay on Edit approval under the waiting ones (user, 2026-12-13), with what they
+ * changed and who approved them, for the accounts team, the accounts head and the super admin.
+ *
  * A cancel request (kind "cancel") sits in Edit requests too: the super admin approves the
  * cancel (the entry leaves the books, kept on record as Cancelled) or declines it.
  */
@@ -152,9 +155,7 @@ const actionClass =
     </div>
 
     <p v-else-if="items.length === 0" class="py-12 text-center font-semibold text-ink" data-empty>
-      {{
-        stage === 'requests' ? 'No edit requests.' : 'No edited entries are waiting for approval.'
-      }}
+      {{ stage === 'requests' ? 'No edit requests.' : 'No edited entries yet.' }}
     </p>
 
     <ul v-else class="space-y-4" :class="{ 'opacity-60 transition-opacity': isLoading }">
@@ -191,6 +192,7 @@ const actionClass =
                   item.kind !== 'cancel' && item.status === 'requested',
                 'bg-sky-50 text-sky-800 ring-sky-300': item.status === 'granted',
                 'bg-violet-50 text-violet-800 ring-violet-300': item.status === 'submitted',
+                'bg-green-50 text-green-800 ring-green-300': item.status === 'approved',
               }"
               data-status
               >{{ item.status_label }}</span
@@ -222,8 +224,18 @@ const actionClass =
           Sent back: “{{ item.return_reason }}”
         </p>
 
-        <div v-if="item.status === 'submitted'" class="mt-3" data-changes>
-          <p class="text-sm text-muted">
+        <div
+          v-if="item.status === 'submitted' || item.status === 'approved'"
+          class="mt-3"
+          data-changes
+        >
+          <p v-if="item.status === 'approved'" class="text-sm text-muted" data-approved>
+            Edited by {{ item.submitted_by ?? 'the accounts team' }}. Approved by
+            {{ item.decided_by ?? 'the super admin'
+            }}<template v-if="item.decided_at">, {{ day(item.decided_at) }}</template
+            >: the entry counts with these changes.
+          </p>
+          <p v-else class="text-sm text-muted">
             Edited by {{ item.submitted_by ?? 'the accounts team' }}. The entry counts as it was
             until this edit is approved.
           </p>
@@ -232,8 +244,12 @@ const actionClass =
               <thead class="text-xs text-muted uppercase">
                 <tr>
                   <th scope="col" class="py-1.5 pr-4">Field</th>
-                  <th scope="col" class="py-1.5 pr-4">Now</th>
-                  <th scope="col" class="py-1.5">After the edit</th>
+                  <th scope="col" class="py-1.5 pr-4">
+                    {{ item.status === 'approved' ? 'Before' : 'Now' }}
+                  </th>
+                  <th scope="col" class="py-1.5">
+                    {{ item.status === 'approved' ? 'After' : 'After the edit' }}
+                  </th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-stroke">

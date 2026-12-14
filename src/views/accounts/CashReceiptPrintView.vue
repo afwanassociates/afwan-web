@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import PrintDocument from '@/components/accounts/PrintDocument.vue'
 import { fetchCashReceipt } from '@/api/accounts'
 import { company } from '@/data/company'
-import { paymentMethodText } from '@/lib/accounts'
+import { bankText, paymentMethodText } from '@/lib/accounts'
 import { errorMessage } from '@/lib/errors'
 import type { CashReceipt } from '@/types/accounts'
 
@@ -91,7 +91,21 @@ const forText = computed(() => {
     <template v-if="receipt">
       <dl class="mt-5 grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1.5">
         <dt class="text-slate-500">Paid by</dt>
-        <dd data-paid-by>{{ paymentMethodText(receipt) }}</dd>
+        <dd data-paid-by>
+          {{
+            receipt.payment_method === 'bank'
+              ? receipt.payment_method_label
+              : paymentMethodText(receipt)
+          }}
+        </dd>
+        <template v-if="receipt.payment_method === 'bank'">
+          <dt class="text-slate-500">Sender bank</dt>
+          <dd data-other-bank>{{ bankText(receipt) }}</dd>
+        </template>
+        <template v-if="receipt.payment_method === 'bank' && receipt.company_bank_account">
+          <dt class="text-slate-500">Into our account</dt>
+          <dd data-our-account>{{ receipt.company_bank_account.label }}</dd>
+        </template>
         <dt class="text-slate-500">For</dt>
         <dd data-for>{{ forText }}</dd>
         <template v-if="receipt.note">

@@ -55,6 +55,7 @@ async function mountList(path: string) {
     routes: [
       { path: '/passports', name: 'passports', component: PassportListView },
       { path: '/passports/new', name: 'passport-new', component: Empty },
+      { path: '/agent-groups', name: 'agent-groups', component: Empty },
       { path: '/passports/:id', name: 'passport-detail', component: Empty },
       { path: '/passports/:id/edit', name: 'passport-edit', component: Empty },
       { path: '/unfit', name: 'unfit', component: Empty },

@@ -123,13 +123,20 @@ const navItems = computed(() => {
       label: 'Reference Report',
       section: '/reports/references',
     })
-  if (can('report.agents')) reports.push({ name: 'agent-report', label: 'Agent Report' })
+  if (can('report.agents')) reports.push({ name: 'agent-report', label: 'Processing Agent Report' })
   // What the company paid each recruitment agent (the accounts team by default).
   if (can('accounts.agent_payments'))
     reports.push({
       name: 'accounts-agent-payments',
-      label: 'Agent Payments',
+      label: 'Processing Agent Payments',
       section: '/accounts/agents',
+    })
+  // What the company paid each Malaysia agent (read-only, like Agent Payments).
+  if (can('accounts.malaysia_agent_payments'))
+    reports.push({
+      name: 'accounts-malaysia-agent-payments',
+      label: 'Malaysia Agent Payments',
+      section: '/accounts/malaysia-agent-payments',
     })
   if (reports.length > 0) items.push({ name: 'reports', label: 'Reports', children: reports })
   // All Passports is read-only, so accounts see it too (without the data-entry screens).
@@ -204,6 +211,12 @@ const navItems = computed(() => {
       })
     if (can('accounts.owner_loans'))
       items.push({ name: 'accounts-owner-loans', label: 'Owner loans' })
+    if (can('accounts.malaysia_agents'))
+      items.push({ name: 'accounts-malaysia-agents', label: 'Malaysia Agents' })
+    if (can('accounts.bank_accounts'))
+      items.push({ name: 'accounts-bank-accounts', label: 'Bank Accounts' })
+    if (can('accounts.expense_types'))
+      items.push({ name: 'accounts-expense-types', label: 'Expense Types' })
   }
   if (APPROVALS_ROLES.includes(role) && can('accounts.approvals')) {
     items.push({

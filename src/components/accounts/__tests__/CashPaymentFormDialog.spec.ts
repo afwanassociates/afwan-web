@@ -8,11 +8,34 @@ import {
   searchParties,
   updateCashPayment,
 } from '@/api/accounts'
+import { fetchLastBank } from '@/api/bankAccounts'
 import { CASH_CONTEXT } from '@/lib/accounts'
 import { httpError } from '@/test/helpers'
 import { makeSettlementPassport } from '@/test/settlement'
 import type { CashPayment, Party, PayeeType } from '@/types/accounts'
 
+const OUR_ACCOUNT = {
+  id: 4,
+  bank_name: 'Dutch-Bangla Bank',
+  branch: 'Motijheel',
+  account_name: 'Afwan Associates',
+  account_number: '1001001001',
+  held_by: null,
+  label: 'Dutch-Bangla Bank, Motijheel · 1001001001 (Afwan Associates)',
+}
+
+vi.mock('@/api/bankAccounts', () => ({
+  lookupBankAccounts: vi.fn(async () => [OUR_ACCOUNT]),
+  fetchLastBank: vi.fn(async () => null),
+}))
+
+vi.mock('@/api/expenseTypes', () => ({
+  lookupExpenseTypes: vi.fn().mockResolvedValue([
+    { value: 'office_rent', label: 'Office rent' },
+    { value: 'utility_bill', label: 'Utility bill (electricity, water, gas)' },
+    { value: 'other', label: 'Other' },
+  ]),
+}))
 vi.mock('@/api/accounts', () => ({
   searchParties: vi.fn(),
   createCashPayment: vi.fn(),
@@ -349,6 +372,19 @@ describe('CashPaymentFormDialog', () => {
     )
   })
 
+  it("leaves the receiver's bank empty: never filled from an earlier payment", async () => {
+    await mountDialog({ presetParty: OWNER })
+    await wrapper.find('[data-method="bank"]').trigger('click')
+    await flushPromises()
+
+    expect(fetchLastBank).not.toHaveBeenCalled()
+    const value = (field: string) =>
+      (wrapper.get(`[data-field="${field}"] input`).element as HTMLInputElement).value
+    expect(value('bank_name')).toBe('')
+    expect(value('bank_account_number')).toBe('')
+    expect(wrapper.find('[data-filled-note]').exists()).toBe(false)
+  })
+
   it('pays from a bank with the account name and number first, then the bank and branch', async () => {
     await mountDialog({ presetParty: OWNER })
 
@@ -369,6 +405,13 @@ describe('CashPaymentFormDialog', () => {
     )
     expect(wrapper.find('[data-field="bank_name"]').text()).toContain('Enter the bank name.')
     expect(wrapper.find('[data-field="bank_branch"]').text()).toContain('Enter the branch name.')
+    expect(wrapper.find('[data-our-account]').text()).toContain(
+      'Choose our bank account the money was paid from.',
+    )
+    // Our account sends; the receiver's bank is typed.
+    expect(wrapper.find('[data-our-account]').text()).toContain('Sender: our bank account')
+    expect(wrapper.find('[data-other-bank]').text()).toContain('Receiver bank')
+    await wrapper.find('[data-input="company_bank_account_id"]').setValue('4')
 
     await wrapper.find('[data-field="bank_account_name"] input').setValue('  Afwan  Associates ')
     await wrapper.find('[data-field="bank_account_number"] input').setValue('0123 4567 89')
@@ -379,6 +422,7 @@ describe('CashPaymentFormDialog', () => {
     expect(createCashPayment).toHaveBeenCalledWith(
       expect.objectContaining({
         payment_method: 'bank',
+        company_bank_account_id: 4,
         bank_account_name: 'Afwan Associates',
         bank_account_number: '0123456789',
         bank_name: 'DBBL',
