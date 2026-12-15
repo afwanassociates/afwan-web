@@ -580,6 +580,10 @@ export interface CashPayment extends ApprovalFields {
   mobile_provider: MobileBankingProvider | null
   mobile_provider_label: string | null
   mobile_number: string | null
+  /** Cash in hand: who took the cash (user, 2026-12-15); none on older payments. */
+  received_by_name?: string | null
+  received_by_mobile?: string | null
+  received_by_nid_passport?: string | null
   note: string | null
   /** The returned passports a refund pays back, with how much each. */
   refund_passports?: RefundPassport[]
@@ -620,6 +624,10 @@ export interface CashPaymentPayload {
   bank_account_number: string | null
   mobile_provider: MobileBankingProvider | null
   mobile_number: string | null
+  /** Cash in hand: who took the cash (required then). */
+  received_by_name: string | null
+  received_by_mobile: string | null
+  received_by_nid_passport: string | null
   note: string | null
   /** A refund to a party: the passports it pays back. */
   refund_passports?: { passport_entry_id: number; amount: number }[]

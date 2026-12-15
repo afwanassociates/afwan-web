@@ -103,6 +103,9 @@ function payment(overrides: Partial<CashPayment> = {}): CashPayment {
     mobile_provider: null,
     mobile_provider_label: null,
     mobile_number: null,
+    received_by_name: 'Rahim Uddin',
+    received_by_mobile: '01712345678',
+    received_by_nid_passport: '1234567890',
     note: null,
     created_at: '',
     updated_at: '',
@@ -138,6 +141,13 @@ async function mountDialog(
   })
   await wrapper.setProps({ open: true })
   await flushPromises()
+}
+
+/** Who took the cash: required for Cash in hand. */
+async function fillReceiver() {
+  await wrapper.find('[data-field="received_by_name"] input').setValue('Rahim Uddin')
+  await wrapper.find('[data-field="received_by_mobile"] input').setValue('01712 345678')
+  await wrapper.find('[data-field="received_by_nid_passport"] input').setValue('1234567890')
 }
 
 async function choosePayee(name: string) {
@@ -192,6 +202,7 @@ describe('CashPaymentFormDialog', () => {
     await choosePayee('Karim Traders')
     expect(wrapper.find('[data-payee]').text()).toContain('PT-0007')
     await wrapper.find('[data-method="cash"]').trigger('click')
+    await fillReceiver()
     expect(wrapper.find('[data-cash-hint]').text()).toContain('4,200.00')
 
     await wrapper.find('[data-field="amount"] input').setValue('1,000')
@@ -241,6 +252,7 @@ describe('CashPaymentFormDialog', () => {
     await mountDialog()
     await choosePayee('Karim Traders')
     await wrapper.find('[data-method="cash"]').trigger('click')
+    await fillReceiver()
 
     expect(fetchPartySettlement).toHaveBeenCalledWith(7)
     // Only the passport with extra money (a cleared one is settled).
@@ -306,6 +318,7 @@ describe('CashPaymentFormDialog', () => {
     await wrapper.find('[data-payee-type="other"]').trigger('click')
     expect(wrapper.find('[data-field="payee_name"] label').text()).toBe('Paid to (name) *')
     await wrapper.find('[data-method="cash"]').trigger('click')
+    await fillReceiver()
     await wrapper.find('[data-field="amount"] input').setValue('50')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -444,6 +457,7 @@ describe('CashPaymentFormDialog', () => {
     await mountDialog({ presetParty: party() })
 
     await wrapper.find('[data-method="cash"]').trigger('click')
+    await fillReceiver()
     await wrapper.find('[data-field="amount"] input').setValue('5000')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -465,5 +479,44 @@ describe('CashPaymentFormDialog', () => {
       4,
       expect.objectContaining({ date: '2026-10-08', amount: 15000, purpose: 'Office rent' }),
     )
+  })
+
+  it('asks who received the cash only for Cash in hand, and sends it', async () => {
+    await mountDialog({ presetParty: party() })
+    expect(wrapper.find('[data-received-by]').exists()).toBe(false)
+
+    await wrapper.find('[data-method="cash"]').trigger('click')
+    expect(wrapper.find('[data-received-by] legend').text()).toBe('Received by')
+    await wrapper.find('[data-field="amount"] input').setValue('500')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-field="received_by_name"]').text()).toContain(
+      'Enter the name of who received the cash.',
+    )
+    // Mobile and NID / Passport are optional.
+    expect(wrapper.find('[data-field="received_by_mobile"]').text()).not.toContain('Enter')
+    expect(wrapper.find('[data-field="received_by_nid_passport"]').text()).not.toContain('Enter')
+
+    await wrapper.find('[data-field="received_by_mobile"] input').setValue('12345')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-field="received_by_mobile"]').text()).toContain('01XXXXXXXXX')
+
+    await fillReceiver()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_method: 'cash',
+        received_by_name: 'Rahim Uddin',
+        received_by_mobile: '01712345678',
+        received_by_nid_passport: '1234567890',
+      }),
+    )
+
+    // Bank: no receiver section.
+    await wrapper.find('[data-method="bank"]').trigger('click')
+    expect(wrapper.find('[data-received-by]').exists()).toBe(false)
   })
 })

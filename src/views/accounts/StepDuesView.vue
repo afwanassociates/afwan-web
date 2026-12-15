@@ -141,7 +141,8 @@ const STEP_HEAD: Record<string, string> = {
       <p class="text-sm text-muted print:hidden">
         Each step done adds its amount (Fit, Calling, Visa); Flight is the rest of the price. Paid
         money fills Fit first, then Calling, Visa and Flight. Waiting-for-approval receipts count as
-        paid.
+        paid. Only references with a fit passport are listed. Total due counts only passports at
+        Fit, Calling done or Visa done (not flown ones).
         <template v-if="canSetPrices">
           Step amounts are set on
           <RouterLink
@@ -204,7 +205,16 @@ const STEP_HEAD: Record<string, string> = {
                 >
               </td>
               <template v-for="s in steps" :key="s.key">
-                <td :class="[td, 'text-right']" :data-cell="`${s.key}-qty`">
+                <td
+                  :class="[
+                    td,
+                    'text-right',
+                    row.steps[s.key].qty
+                      ? 'bg-primary-50 text-base font-bold text-primary-900 print:bg-transparent'
+                      : 'text-muted',
+                  ]"
+                  :data-cell="`${s.key}-qty`"
+                >
                   {{ row.steps[s.key].qty }}
                 </td>
                 <td :class="[td, 'text-right']" :data-cell="`${s.key}-rate`">
@@ -240,7 +250,9 @@ const STEP_HEAD: Record<string, string> = {
             <tr class="bg-slate-100 font-bold" data-totals>
               <th scope="row" colspan="3" :class="[th, 'text-left']">Total</th>
               <template v-for="s in steps" :key="s.key">
-                <td :class="[td, 'text-right']">{{ report.totals.steps[s.key].qty }}</td>
+                <td :class="[td, 'text-right text-base text-primary-900']" data-total-qty>
+                  {{ report.totals.steps[s.key].qty }}
+                </td>
                 <td :class="td" />
                 <td :class="[td, 'text-right']">{{ money(report.totals.steps[s.key].total) }}</td>
                 <td :class="[td, 'text-right']">{{ money(report.totals.steps[s.key].paid) }}</td>

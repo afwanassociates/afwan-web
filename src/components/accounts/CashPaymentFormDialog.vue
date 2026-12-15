@@ -13,7 +13,14 @@ import { searchAgents } from '@/api/agents'
 import { searchMalaysiaAgents } from '@/api/malaysiaAgents'
 import BankTransferFields from '@/components/accounts/BankTransferFields.vue'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
-import { CASH_CONTEXT, checkMobileBanking, formatMoney, parseAmount } from '@/lib/accounts'
+import {
+  CASH_CONTEXT,
+  checkMobileBanking,
+  formatMoney,
+  normalizeWalletNumber,
+  parseAmount,
+  WALLET_NUMBER_PATTERN,
+} from '@/lib/accounts'
 import { businessToday } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import type {
@@ -131,6 +138,10 @@ const bankAccountName = ref('')
 const bankAccountNumber = ref('')
 const mobileProvider = ref<MobileBankingProvider | ''>('')
 const mobileNumber = ref('')
+/* Cash in hand: who took the cash (user, 2026-12-15). */
+const receivedByName = ref('')
+const receivedByMobile = ref('')
+const receivedByNid = ref('')
 const note = ref('')
 const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
@@ -223,6 +234,9 @@ watch(open, (isOpen) => {
   bankAccountNumber.value = p?.bank_account_number ?? ''
   mobileProvider.value = p?.mobile_provider ?? ''
   mobileNumber.value = p?.mobile_number ?? ''
+  receivedByName.value = p?.received_by_name ?? ''
+  receivedByMobile.value = p?.received_by_mobile ?? ''
+  receivedByNid.value = p?.received_by_nid_passport ?? ''
   note.value = p?.note ?? ''
   refundPicks.value = Object.fromEntries(
     (p?.refund_passports ?? []).map((r) => [r.passport_entry_id, r.amount.toFixed(2)]),
@@ -283,6 +297,13 @@ async function save() {
     else if (!/^[0-9A-Za-z-]+$/.test(accountNo))
       e.bank_account_number = 'Use only digits, letters and dashes.'
   }
+  if (method.value === 'cash') {
+    if (!squish(receivedByName.value))
+      e.received_by_name = 'Enter the name of who received the cash.'
+    const phone = normalizeWalletNumber(receivedByMobile.value)
+    if (phone && !WALLET_NUMBER_PATTERN.test(phone))
+      e.received_by_mobile = 'Enter an 11-digit mobile number (01XXXXXXXXX).'
+  }
   const mobile = checkMobileBanking(mobileProvider.value, mobileNumber.value)
   if (method.value === 'mobile_banking') Object.assign(e, mobile.errors)
   if (showRefunds.value) {
@@ -301,6 +322,7 @@ async function save() {
 
   const isBank = method.value === 'bank'
   const isMobile = method.value === 'mobile_banking'
+  const isCash = method.value === 'cash'
   const payload = {
     date: date.value,
     payee_type: payeeType.value,
@@ -321,6 +343,9 @@ async function save() {
     bank_account_number: isBank ? bankAccountNumber.value.replace(/\s+/g, '') : null,
     mobile_provider: isMobile ? mobile.mobile_provider : null,
     mobile_number: isMobile ? mobile.mobile_number : null,
+    received_by_name: isCash ? squish(receivedByName.value) : null,
+    received_by_mobile: isCash ? normalizeWalletNumber(receivedByMobile.value) || null : null,
+    received_by_nid_passport: isCash ? squish(receivedByNid.value) || null : null,
     note: squish(note.value) || null,
     refund_passports: showRefunds.value
       ? Object.entries(refundPicks.value).map(([pid, value]) => ({
@@ -690,6 +715,64 @@ const segment = (active: boolean) =>
           Closing Cash on Hand: ৳ {{ formatMoney(cash.settings.value.cash_in_hand!) }}
         </p>
       </div>
+
+      <fieldset v-if="method === 'cash'" class="space-y-3" data-received-by>
+        <legend class="text-sm font-semibold text-slate-800">Received by</legend>
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div data-field="received_by_name">
+            <label :for="`${id}-rb-name`" class="block text-sm font-medium text-slate-700">
+              Name<span class="text-red-700" aria-hidden="true"> *</span>
+            </label>
+            <input
+              :id="`${id}-rb-name`"
+              v-model="receivedByName"
+              type="text"
+              maxlength="150"
+              autocomplete="off"
+              :class="[inputClass, border('received_by_name')]"
+              :aria-invalid="errors.received_by_name ? 'true' : undefined"
+            />
+            <p v-if="errors.received_by_name" class="mt-1 text-sm text-red-700">
+              {{ errors.received_by_name }}
+            </p>
+          </div>
+          <div data-field="received_by_mobile">
+            <label :for="`${id}-rb-mobile`" class="block text-sm font-medium text-slate-700">
+              Mobile
+            </label>
+            <input
+              :id="`${id}-rb-mobile`"
+              v-model="receivedByMobile"
+              type="tel"
+              inputmode="tel"
+              placeholder="01XXXXXXXXX"
+              autocomplete="off"
+              :class="[inputClass, border('received_by_mobile'), 'tabular-nums']"
+              :aria-invalid="errors.received_by_mobile ? 'true' : undefined"
+            />
+            <p v-if="errors.received_by_mobile" class="mt-1 text-sm text-red-700">
+              {{ errors.received_by_mobile }}
+            </p>
+          </div>
+          <div data-field="received_by_nid_passport">
+            <label :for="`${id}-rb-nid`" class="block text-sm font-medium text-slate-700">
+              NID / Passport
+            </label>
+            <input
+              :id="`${id}-rb-nid`"
+              v-model="receivedByNid"
+              type="text"
+              maxlength="50"
+              autocomplete="off"
+              :class="[inputClass, border('received_by_nid_passport')]"
+              :aria-invalid="errors.received_by_nid_passport ? 'true' : undefined"
+            />
+            <p v-if="errors.received_by_nid_passport" class="mt-1 text-sm text-red-700">
+              {{ errors.received_by_nid_passport }}
+            </p>
+          </div>
+        </div>
+      </fieldset>
 
       <div data-field="note">
         <label :for="`${id}-note`" class="block text-sm font-medium text-slate-700">
