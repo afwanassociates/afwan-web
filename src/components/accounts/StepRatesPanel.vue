@@ -8,7 +8,8 @@ import type { StepRate } from '@/types/accounts'
 
 /**
  * Party Rates › Passport step payment (user, 2026-12-10): each reference's step payment, apart
- * from its price and the same for all its companies. A step done adds its amount to what the
+ * from its price, for all its companies or for one company (user, 2026-12-15; used instead for
+ * that company). A step done adds its amount to what the
  * reference owes now (Fit, Calling, Visa); Flight is the rest of each passport's price. A
  * reference not listed owes the whole price at once. Add, change or remove one (the accounts
  * head; the page is theirs).
@@ -42,7 +43,8 @@ const rows = computed(() => {
     ? all.filter(
         (r) =>
           r.reference.name.toLowerCase().includes(q) ||
-          (r.reference.code ?? '').toLowerCase().includes(q),
+          (r.reference.code ?? '').toLowerCase().includes(q) ||
+          (r.company?.name ?? '').toLowerCase().includes(q),
       )
     : all
 })
@@ -81,8 +83,9 @@ const td = 'px-3 py-3'
       <div>
         <h2 class="text-lg font-bold text-primary-900">Passport step payment</h2>
         <p class="text-sm text-muted">
-          What a party pays per passport as each step is done, for all its companies: Fit, Calling,
-          Visa; Flight is the rest of the price. Parties not listed pay the whole price at once.
+          What a party pays per passport as each step is done: Fit, Calling, Visa; Flight is the
+          rest of the price. A company's own amounts are used instead of the party's all-companies
+          ones. Parties not listed pay the whole price at once.
         </p>
       </div>
       <button
@@ -127,7 +130,7 @@ const td = 'px-3 py-3'
           id="step-rates-filter"
           v-model="filter"
           type="search"
-          placeholder="Find a party…"
+          placeholder="Find a party or company…"
           class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900"
         />
       </div>
@@ -139,6 +142,7 @@ const td = 'px-3 py-3'
           <thead class="border-b border-stroke text-muted">
             <tr>
               <th scope="col" :class="th">Reference / party</th>
+              <th scope="col" :class="th">Company</th>
               <th scope="col" :class="[th, 'text-right']">Fit</th>
               <th scope="col" :class="[th, 'text-right']">Calling</th>
               <th scope="col" :class="[th, 'text-right']">Visa</th>
@@ -148,13 +152,22 @@ const td = 'px-3 py-3'
             </tr>
           </thead>
           <tbody class="divide-y divide-stroke">
-            <tr v-for="r in rows" :key="r.reference.id" :data-step-rate="r.reference.id">
+            <tr
+              v-for="r in rows"
+              :key="r.id"
+              :data-step-rate="r.reference.id"
+              :data-step-company="r.company?.id ?? 'all'"
+            >
               <th scope="row" :class="[td, 'text-left font-semibold text-ink']">
                 {{ r.reference.name }}
                 <span v-if="r.reference.code" class="block text-xs font-normal text-muted">{{
                   r.reference.code
                 }}</span>
               </th>
+              <td :class="td" data-company>
+                <span v-if="r.company">{{ r.company.name }}</span>
+                <span v-else class="text-muted">All companies</span>
+              </td>
               <td :class="[td, 'text-right tabular-nums']" data-step="medical">
                 {{ formatMoney(r.steps.medical) }}
               </td>
@@ -187,7 +200,7 @@ const td = 'px-3 py-3'
               </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="7" class="py-6 text-center text-muted">
+              <td colspan="8" class="py-6 text-center text-muted">
                 No passport step payment matches.
               </td>
             </tr>

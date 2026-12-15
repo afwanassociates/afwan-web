@@ -3,19 +3,20 @@ import { computed, ref, useId, watch } from 'vue'
 import SearchSelect from '@/components/SearchSelect.vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
 import { saveStepRates } from '@/api/accounts'
-import { fetchReportReferences } from '@/api/reports'
+import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
 import { useToast } from '@/composables/useToast'
 import { formatMoney, parseAmount } from '@/lib/accounts'
+import { countryName } from '@/lib/companyReport'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import type { StepAmounts, StepRate } from '@/types/accounts'
-import type { ReferenceSummary } from '@/types/passport'
+import type { CompanySummary, ReferenceSummary } from '@/types/passport'
 
 /**
  * Sets a reference's passport step payment (the accounts head; Party Rates › Passport step
- * payment, user 2026-12-10), apart from its price and the same for all its companies: what it
- * pays per passport when each step is done, Fit, Calling and Visa; Flight is the rest of each
- * passport's price. With `rate` it edits that one (and can remove it: the whole price is then
- * due at once); without, the party is chosen here.
+ * payment, user 2026-12-10), apart from its price: what it pays per passport when each step is
+ * done, Fit, Calling and Visa; Flight is the rest of each passport's price. For all its
+ * companies, or for one company (user, 2026-12-15), used instead for that company. With `rate`
+ * it edits that one (and can remove it); without, the party and the company are chosen here.
  */
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -34,6 +35,8 @@ const STEPS: { key: keyof StepAmounts; label: string }[] = [
 const id = useId()
 const toast = useToast()
 const party = ref<ReferenceSummary | null>(null)
+/** Empty: all companies. */
+const company = ref<CompanySummary | null>(null)
 const values = ref<Record<keyof StepAmounts, string>>({ medical: '', calling: '', visa: '' })
 const updateExisting = ref(false)
 const saving = ref(false)
@@ -42,6 +45,7 @@ const error = ref<string | null>(null)
 watch(open, (isOpen) => {
   if (!isOpen) return
   party.value = null
+  company.value = null
   const saved = props.rate?.steps
   values.value = {
     medical: saved ? String(saved.medical) : '',
@@ -53,10 +57,15 @@ watch(open, (isOpen) => {
 })
 
 const partyId = computed(() => props.rate?.reference.id ?? party.value?.id ?? null)
-/** The chosen party's step payment, when adding one it already has. */
+const companyId = computed(() =>
+  props.rate ? (props.rate.company?.id ?? null) : (company.value?.id ?? null),
+)
+/** The chosen party's step payment for the chosen company (or all), when adding one it has. */
 const existing = computed(() =>
   !props.rate && partyId.value
-    ? (props.stepRates.find((r) => r.reference.id === partyId.value) ?? null)
+    ? (props.stepRates.find(
+        (r) => r.reference.id === partyId.value && (r.company?.id ?? null) === companyId.value,
+      ) ?? null)
     : null,
 )
 /** Its passports' lowest and highest price (known once it has a step payment). */
@@ -83,9 +92,20 @@ const sum = computed(() => {
 })
 
 const fetchReferences = (q: string) => fetchReportReferences({ q })
+async function fetchCompanies(q: string): Promise<CompanySummary[]> {
+  const { data } = await fetchCompanyReport({ search: q || undefined, per_page: 20 })
+  return data.map((c) => ({
+    id: c.id,
+    name: c.name,
+    country: { code: c.country_code, name: countryName(c.country_code) },
+  }))
+}
+const companySubtitle = (item: CompanySummary) => item.country?.name ?? ''
 
 const title = computed(() =>
-  props.rate ? `Passport step payment: ${props.rate.reference.name}` : 'Add passport step payment',
+  props.rate
+    ? `Passport step payment: ${props.rate.reference.name} · ${props.rate.company?.name ?? 'All companies'}`
+    : 'Add passport step payment',
 )
 
 async function save(remove = false) {
@@ -110,7 +130,12 @@ async function save(remove = false) {
   saving.value = true
   error.value = null
   try {
-    const result = await saveStepRates(partyId.value, remove ? null : amounts, updateExisting.value)
+    const result = await saveStepRates(
+      partyId.value,
+      companyId.value,
+      remove ? null : amounts,
+      updateExisting.value,
+    )
     const returned = result.returned
       ? ` ${result.returned} returned passport${result.returned === 1 ? '' : 's'} got the new charge.`
       : ''
@@ -139,9 +164,9 @@ async function save(remove = false) {
     </p>
     <form class="space-y-4" novalidate @submit.prevent="save()">
       <p class="text-sm text-muted">
-        What this party pays per passport when each step is done, for all its companies. Flight is
-        the rest of each passport's price. Without a passport step payment the whole price is due at
-        once.
+        What this party pays per passport when each step is done. Leave the company empty for all
+        its companies, or choose one company to give it its own amounts. Flight is the rest of each
+        passport's price. Without a passport step payment the whole price is due at once.
       </p>
       <div v-if="!rate" data-field="party">
         <SearchSelect
@@ -153,8 +178,20 @@ async function save(remove = false) {
           clearable
           data-new-party
         />
+      </div>
+      <div v-if="!rate" data-field="company">
+        <SearchSelect
+          v-model="company"
+          :fetch="fetchCompanies"
+          :subtitle-of="companySubtitle"
+          label="Company"
+          placeholder="All companies (or search one)…"
+          clearable
+          data-new-company
+        />
         <p v-if="existing" class="mt-1 text-xs text-amber-800" data-has-steps>
-          {{ existing.reference.name }} already has a passport step payment. Saving changes it.
+          {{ existing.reference.name }} already has a passport step payment for
+          {{ existing.company?.name ?? 'all companies' }}. Saving changes it.
         </p>
       </div>
 

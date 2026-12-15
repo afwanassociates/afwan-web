@@ -1091,12 +1091,15 @@ export interface RateSaveResult {
 }
 
 /**
- * GET /payment-report/step-rates: a reference's passport step payment, apart from its price and
- * the same for all its companies (user, 2026-12-10), with its passports and their lowest and
- * highest price (Flight is the rest of each passport's price).
+ * GET /payment-report/step-rates: a reference's passport step payment, apart from its price
+ * (user, 2026-12-10): for all its companies (company null) or, used instead, for one company
+ * (user, 2026-12-15), with the passports it covers and their lowest and highest price (Flight
+ * is the rest of each passport's price).
  */
 export interface StepRate {
+  id: number
   reference: { id: number; code: string | null; name: string }
+  company: { id: number; name: string; country_code: string } | null
   steps: StepAmounts
   passports: number
   price_low: number | null

@@ -94,7 +94,9 @@ beforeEach(() => {
   vi.mocked(saveReferenceRate).mockResolvedValue({ filled: 0, updated: 0, kept: 0 })
   vi.mocked(fetchStepRates).mockResolvedValue([
     {
+      id: 1,
       reference: { id: 7, code: 'PT-0003', name: 'Abdul Malek' },
+      company: null,
       steps: { medical: 10000, calling: 15000, visa: 0 },
       passports: 4,
       price_low: 40000,
@@ -247,29 +249,57 @@ describe('PartyRatesView', () => {
     await flushPromises()
     expect(saveStepRates).toHaveBeenCalledWith(
       7,
+      null,
       { medical: 10000, calling: 15000, visa: 5000 },
       false,
     )
     expect(fetchStepRates).toHaveBeenCalledTimes(3)
   })
 
-  it('adds a passport step payment for a party with only the party chosen, and removes one', async () => {
+  it('adds a passport step payment for all companies (company empty), and removes one', async () => {
     await mountView('/?tab=steps')
+    expect(wrapper.get('[data-step-rate="7"] [data-company]').text()).toBe('All companies')
     await wrapper.get('[data-add-step-rate]').trigger('click')
     await flushPromises()
-    expect(body().querySelector('dialog[open] [data-new-company]')).toBeNull()
     await choose('data-new-party', 'kar', 'Karim Travels')
     step('medical').value = '5000'
     step('medical').dispatchEvent(new Event('input'))
     clickDialog('save')
     await flushPromises()
-    expect(saveStepRates).toHaveBeenCalledWith(8, { medical: 5000, calling: 0, visa: 0 }, false)
+    expect(saveStepRates).toHaveBeenCalledWith(
+      8,
+      null,
+      { medical: 5000, calling: 0, visa: 0 },
+      false,
+    )
 
     await wrapper.get('[data-step-rate="7"] [data-edit-step-rate]').trigger('click')
     await flushPromises()
     clickDialog('remove')
     await flushPromises()
-    expect(saveStepRates).toHaveBeenLastCalledWith(7, null, false)
+    expect(saveStepRates).toHaveBeenLastCalledWith(7, null, null, false)
+  })
+
+  it('adds a passport step payment for one company of a party (user, 2026-12-15)', async () => {
+    await mountView('/?tab=steps')
+    await wrapper.get('[data-add-step-rate]').trigger('click')
+    await flushPromises()
+    await choose('data-new-party', 'kar', 'Karim Travels')
+    // No step payment yet for this company: no "already has" note.
+    await choose('data-new-company', 'ioi', 'IOI Corporation')
+    expect(body().querySelector('dialog[open] [data-has-steps]')).toBeNull()
+    step('medical').value = '8000'
+    step('medical').dispatchEvent(new Event('input'))
+    step('calling').value = '12000'
+    step('calling').dispatchEvent(new Event('input'))
+    clickDialog('save')
+    await flushPromises()
+    expect(saveStepRates).toHaveBeenCalledWith(
+      8,
+      1,
+      { medical: 8000, calling: 12000, visa: 0 },
+      false,
+    )
   })
 })
 

@@ -584,16 +584,19 @@ export async function fetchStepRates(): Promise<StepRate[]> {
 }
 
 /**
- * Set a reference's passport step payment, for all its companies (null removes it: the whole
- * price is due at once). With updateExisting, its passports already returned take the new charge.
+ * Set a reference's passport step payment for one company, or for all its companies (companyId
+ * null). Null steps remove it: the company then follows the all-companies amounts, or the whole
+ * price is due at once. With updateExisting, its passports already returned take the new charge.
  */
 export async function saveStepRates(
   partyId: number,
+  companyId: number | null,
   steps: StepAmounts | null,
   updateExisting: boolean,
 ): Promise<{ returned: number }> {
   const { data } = await api.put<{ returned: number }>('/api/payment-report/step-rates', {
     party_id: partyId,
+    company_id: companyId,
     steps,
     update_existing: updateExisting,
   })
