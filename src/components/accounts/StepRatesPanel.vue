@@ -11,7 +11,7 @@ import type { StepRate } from '@/types/accounts'
  * from its price, for all its companies or for one company (user, 2026-12-15; used instead for
  * that company). A step done adds its amount to what the
  * reference owes now (Fit, Calling, Visa); Flight is the rest of each passport's price. A
- * reference not listed owes the whole price at once. Add, change or remove one (the accounts
+ * reference not listed owes the whole price once fit. Add, change or remove one (the accounts
  * head; the page is theirs).
  */
 /** How many there are, for the tab's count. */
@@ -85,7 +85,7 @@ const td = 'px-3 py-3'
         <p class="text-sm text-muted">
           What a party pays per passport as each step is done: Fit, Calling, Visa; Flight is the
           rest of the price. A company's own amounts are used instead of the party's all-companies
-          ones. Parties not listed pay the whole price at once.
+          ones. Parties not listed pay the whole price once a passport is fit.
         </p>
       </div>
       <button
@@ -119,8 +119,8 @@ const td = 'px-3 py-3'
     >
       <p class="font-semibold text-ink">No passport step payment yet</p>
       <p class="mt-1 text-sm text-muted">
-        Every party pays the whole price at once. Add a passport step payment for a party that pays
-        as the steps are done.
+        Every party pays the whole price once a passport is fit. Add a passport step payment for a
+        party that pays as the steps are done.
       </p>
     </div>
     <template v-else>

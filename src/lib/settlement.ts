@@ -8,30 +8,20 @@ import type { MoveLinePayload, SettlementPassport } from '@/types/accounts'
 const cents = (value: number) => Math.round(value * 100)
 
 /**
- * Share `amount` equally over `caps` (each gets no more than its cap; what one cannot take goes
- * to the others), in cents: smallest caps first, the rounding to the largest. Returns the
- * shares in the same order, and what could not be placed (more than all caps).
+ * Take `amount` from `caps` in order: the first up to its cap, then the next (no equal split:
+ * user, 2026-12-19). Returns the parts in the same order, and what could not be placed.
  */
-export function splitCapped(amount: number, caps: number[]): { shares: number[]; left: number } {
-  const order = caps.map((_, i) => i).sort((a, b) => caps[a]! - caps[b]! || a - b)
-  const shares = new Array<number>(caps.length).fill(0)
+export function fillInOrder(amount: number, caps: number[]): { shares: number[]; left: number } {
   let left = cents(amount)
-  order.forEach((i, k) => {
-    const even = Math.floor(left / (order.length - k))
-    const take = Math.min(even, cents(caps[i]!))
-    shares[i] = take
+  const shares = caps.map((cap) => {
+    const take = Math.min(left, cents(cap))
     left -= take
+    return take / 100
   })
-  for (const i of [...order].reverse()) {
-    if (left <= 0) break
-    const add = Math.min(left, cents(caps[i]!) - shares[i]!)
-    shares[i]! += add
-    left -= add
-  }
-  return { shares: shares.map((c) => c / 100), left: left / 100 }
+  return { shares, left: left / 100 }
 }
 
-/** The move lines that pay off `targets` (their balance) from `sources`, shared equally. */
+/** The move lines that pay off `targets` (their balance) from `sources`, in order. */
 export function payOffLines(
   targets: SettlementPassport[],
   sources: SettlementPassport[],
@@ -39,7 +29,7 @@ export function payOffLines(
   const owed = targets.filter((p) => (p.balance ?? 0) > 0.004)
   const needed = owed.reduce((sum, p) => sum + (p.balance ?? 0), 0)
   if (needed <= 0.004) return { lines: [], needed: 0, missing: 0 }
-  const { shares, left } = splitCapped(
+  const { shares, left } = fillInOrder(
     needed,
     sources.map((p) => p.can_give),
   )

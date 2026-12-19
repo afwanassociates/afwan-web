@@ -166,7 +166,7 @@ async function save(remove = false) {
       <p class="text-sm text-muted">
         What this party pays per passport when each step is done. Leave the company empty for all
         its companies, or choose one company to give it its own amounts. Flight is the rest of each
-        passport's price. Without a passport step payment the whole price is due at once.
+        passport's price. Without a passport step payment the whole price is due once it is fit.
       </p>
       <div v-if="!rate" data-field="party">
         <SearchSelect

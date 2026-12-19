@@ -571,237 +571,60 @@ function passportGroups(onThisReceipt: number[] = []): PartyPassportGroups {
   }
 }
 
-const tick = (id: number) =>
-  wrapper.get(`[data-passport="${id}"] input[type="checkbox"]`).setValue(true)
-
-describe('CashReceiptFormDialog: passports the money pays for', () => {
+describe('CashReceiptFormDialog: what the party owes now', () => {
   beforeEach(() => {
     vi.mocked(fetchPartyPassports).mockResolvedValue(passportGroups())
   })
 
-  it("lists the party's passports of the country by company, paid ones not tickable", async () => {
+  it('shows the due by company and no passports to tick', async () => {
     await mountDialog()
-    expect(wrapper.find('[data-passport-picker]').exists()).toBe(false)
+    expect(wrapper.find('[data-due-panel]').exists()).toBe(false)
 
     await choosePayer('Karim Traders')
-    expect(fetchPartyPassports).toHaveBeenLastCalledWith(7, { country_code: 'MY' })
-    const picker = wrapper.get('[data-passport-picker]')
-    expect(picker.get('[data-company="1"] [data-counts]').text()).toContain('2 unpaid')
-    expect(picker.get('[data-passport="11"] [data-status]').text()).toBe('Paid')
-    expect(picker.get('[data-passport="11"] [data-receipts]').text()).toBe('Receipts: CR-2026-0002')
-    expect((picker.get('[data-passport="11"] input').element as HTMLInputElement).disabled).toBe(
-      true,
-    )
-    expect(picker.get('[data-passport="12"] [data-status]').text()).toBe('Unpaid')
-
-    // Another country: that country's passports.
-    await wrapper.get('[data-field="country_code"] select').setValue('SA')
-    await flushPromises()
-    expect(fetchPartyPassports).toHaveBeenLastCalledWith(7, { country_code: 'SA' })
-
-    // Other businesses are inactive: the picker stays.
-    await wrapper.get('[data-business="land"]').trigger('click')
-    expect(wrapper.find('[data-passport-picker]').exists()).toBe(true)
+    expect(fetchPartyPassports).toHaveBeenLastCalledWith(7, {})
+    expect(wrapper.find('[data-passport]').exists()).toBe(false)
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
+    // Al Noor #12, #13 (20,000 each) and Gulf Star #21 (40,000).
+    expect(wrapper.get('[data-due-company="1"]').text()).toContain('40,000.00')
+    expect(wrapper.get('[data-due-company="2"]').text()).toContain('40,000.00')
+    expect(wrapper.get('[data-due-total]').text()).toContain('80,000.00')
   })
 
-  it('asks one amount for every ticked passport and splits it equally, none over its due', async () => {
+  it("saves the amount for the whole party, and shows what is left or the party's advance", async () => {
     await mountDialog()
     await choosePayer('Karim Traders')
     await wrapper.get('[data-method="cash"]').trigger('click')
+    await wrapper.get('[data-field="amount"] input').setValue('70000')
+    expect(wrapper.get('[data-due-after]').text()).toContain('Due after this receipt')
+    expect(wrapper.get('[data-due-after]').text()).toContain('10,000.00')
 
-    // Al Noor #12, #13 (20,000 due each) and Gulf Star #21 (40,000 due): one amount for all.
-    await tick(12)
-    await tick(13)
-    await tick(21)
-    expect(wrapper.findAll('[data-receipt-amount]')).toHaveLength(1)
-    expect(wrapper.get('[data-receipt-amount]').text()).toContain(
-      'Amount for 3 passports (2 companies)',
-    )
-    const total = () => wrapper.get('[data-total-input]').element as HTMLInputElement
-    expect(total().value).toBe('80000.00')
-
-    // Part payment (the default) is typed; an empty one is refused.
-    expect((wrapper.get('[data-part]').element as HTMLInputElement).checked).toBe(true)
-    await wrapper.get('[data-total-input]').setValue('')
+    // More than the due is taken: it stays as the party's advance.
+    await wrapper.get('[data-field="amount"] input').setValue('95000')
+    expect(wrapper.get('[data-due-after]').text()).toContain('Advance after this receipt')
+    expect(wrapper.get('[data-due-after]').text()).toContain('15,000.00')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(createCashReceipt).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-amount-error]').text()).toBe('Enter the amount.')
-
-    // 70,000 equally is 23,333.33 each: #12 and #13 owe only 20,000, so #21 gets the rest.
-    await wrapper.get('[data-total-input]').setValue('70000')
-    // No amount per passport or per company on screen; only the one total.
-    expect(wrapper.find('[data-share]').exists()).toBe(false)
-    expect(wrapper.find('[data-company-split]').exists()).toBe(false)
-    expect(
-      (wrapper.get('[data-field="amount"] input[data-lines-total]').element as HTMLInputElement)
-        .value,
-    ).toBe('70,000.00')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(createCashReceipt).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        amount: 70000,
-        companies: [
-          { company_id: 1, amount: 40000, is_full_payment: false, passport_ids: [12, 13] },
-          { company_id: 2, amount: 30000, is_full_payment: false, passport_ids: [21] },
-        ],
-      }),
-    )
-
-    // Full payment: the whole due, locked, for every company.
-    await wrapper.get('[data-full]').setValue(true)
-    expect(total().readOnly).toBe(true)
-    expect(total().value).toBe('80000.00')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(createCashReceipt).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        amount: 80000,
-        companies: [
-          { company_id: 1, amount: 40000, is_full_payment: true, passport_ids: [12, 13] },
-          { company_id: 2, amount: 40000, is_full_payment: true, passport_ids: [21] },
-        ],
-      }),
-    )
+    expect(createCashReceipt).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 95000 }))
+    expect(vi.mocked(createCashReceipt).mock.lastCall![0]).not.toHaveProperty('companies')
   })
 
-  it('lets a part-paid passport be ticked again and shows its earlier receipts', async () => {
-    vi.mocked(fetchPartyPassports).mockResolvedValue({
-      data: [
-        {
-          company: { id: 1, name: 'Al Noor', country_code: 'MY' },
-          counts: { total: 1, paid: 0, pending: 0, part_paid: 1, unpaid: 0 },
-          passports: [
-            passport(12, {
-              status: 'part_paid',
-              receipts: [
-                { id: 5, receipt_no: 'CR-2026-0005', is_full_payment: false, is_approved: true },
-              ],
-            }),
-          ],
-        },
-      ],
-      meta: { counts: { total: 1, paid: 0, pending: 0, part_paid: 1, unpaid: 0 } },
-    })
-    await mountDialog()
-    await choosePayer('Karim Traders')
-
-    expect(wrapper.get('[data-company="1"] [data-counts]').text()).toContain('1 part paid')
-    expect(wrapper.get('[data-passport="12"] [data-status]').text()).toBe('Part paid')
-    expect(wrapper.get('[data-passport="12"] [data-receipts]').text()).toBe(
-      'Receipts: CR-2026-0005',
-    )
-    await tick(12)
-    expect(wrapper.find('[data-receipt-amount]').exists()).toBe(true)
-  })
-
-  it('ticks every passport not paid off of a company at once', async () => {
-    await mountDialog()
-    await choosePayer('Karim Traders')
-
-    await wrapper.get('[data-company="1"] [data-tick-all]').setValue(true)
-    expect(wrapper.get('[data-receipt-amount]').text()).toContain('Amount for 2 passports')
-    await wrapper.get('[data-company="1"] [data-tick-all]').setValue(false)
-    expect(wrapper.find('[data-receipt-amount]').exists()).toBe(false)
-  })
-
-  it('saves without a warning when the party has no passports to tick here', async () => {
+  it('counts an advance already held', async () => {
+    const groups = passportGroups()
     vi.mocked(fetchPartyPassports).mockResolvedValue({
       data: [],
-      meta: { counts: { total: 0, paid: 0, pending: 0, part_paid: 0, unpaid: 0 } },
+      meta: { ...groups.meta, advance: 500 },
     })
     await mountDialog()
     await choosePayer('Karim Traders')
-    await wrapper.get('[data-method="cash"]').trigger('click')
-    await wrapper.get('[data-field="amount"] input').setValue('500')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    expect(wrapper.find('[data-general-warning]').exists()).toBe(false)
-    expect(createCashReceipt).toHaveBeenLastCalledWith(
-      expect.objectContaining({ amount: 500, companies: [] }),
-    )
+    expect(wrapper.get('[data-due-advance]').text()).toContain('500.00')
+    expect(wrapper.get('[data-due-total]').text()).toContain('0.00')
   })
 
-  it('sends no passports without ticks, and shows API errors under the amount', async () => {
-    await mountDialog()
-    await choosePayer('Karim Traders')
-    await wrapper.get('[data-method="cash"]').trigger('click')
-    await wrapper.get('[data-field="amount"] input').setValue('500')
+  it("leaves an edited receipt's own money out of the due", async () => {
+    await mountDialog({ receipt: receipt({ amount: 3000 }) })
+    expect(fetchPartyPassports).toHaveBeenLastCalledWith(7, { receipt_id: 3 })
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    // Passports could be ticked: it warns first, and saves as general money only when asked again.
-    expect(createCashReceipt).not.toHaveBeenCalled()
-    expect(wrapper.get('[data-general-warning]').text()).toContain('No passports ticked.')
-    expect(wrapper.get('[data-general-warning]').text()).toContain('keep showing their full due')
-    expect(wrapper.get('[data-action="save"]').text()).toBe('Save without passports')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(createCashReceipt).toHaveBeenLastCalledWith(
-      expect.objectContaining({ amount: 500, companies: [] }),
-    )
-
-    vi.mocked(createCashReceipt).mockRejectedValueOnce(
-      httpError(422, {
-        message: 'x',
-        errors: { 'companies.0.passport_ids': ['Passport #21 is already paid on CR-2026-0009.'] },
-      }),
-    )
-    await tick(21)
-    await wrapper.get('[data-total-input]').setValue('100')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.get('[data-amount-error]').text()).toBe(
-      'Passport #21 is already paid on CR-2026-0009.',
-    )
-  })
-
-  it("starts an edited receipt with its own passports ticked and asks for them as that receipt's", async () => {
-    vi.mocked(fetchPartyPassports).mockResolvedValue(passportGroups([12, 21]))
-    await mountDialog({
-      receipt: receipt({
-        amount: 3000,
-        companies: [
-          {
-            company_id: 1,
-            company_name: 'Al Noor',
-            amount: 1000,
-            is_full_payment: true,
-            passports: [
-              { id: 12, entry_no: 12, passport_name: 'Worker 12', passport_number: 'A12' },
-            ],
-          },
-          {
-            company_id: 2,
-            company_name: 'Gulf Star',
-            amount: 2000,
-            is_full_payment: false,
-            passports: [
-              { id: 21, entry_no: 21, passport_name: 'Worker 21', passport_number: 'A21' },
-            ],
-          },
-        ],
-      }),
-    })
-
-    expect(fetchPartyPassports).toHaveBeenLastCalledWith(7, { country_code: 'MY', receipt_id: 3 })
-    const box = wrapper.get('[data-passport="12"] input').element as HTMLInputElement
-    expect(box.checked).toBe(true)
-    expect(box.disabled).toBe(false)
-    expect(wrapper.get('[data-passport="12"] [data-status]').text()).toBe('On this receipt')
-
-    // It starts with its saved total (3,000); one company's mixed choice reads as part payment.
-    expect((wrapper.get('[data-total-input]').element as HTMLInputElement).value).toBe('3000.00')
-    await wrapper.get('[data-passport="21"] input').setValue(false)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(updateCashReceipt).toHaveBeenCalledWith(
-      3,
-      expect.objectContaining({
-        amount: 3000,
-        companies: [{ company_id: 1, amount: 3000, is_full_payment: false, passport_ids: [12] }],
-      }),
-    )
+    expect(vi.mocked(updateCashReceipt).mock.lastCall![1]).not.toHaveProperty('companies')
   })
 })

@@ -5,13 +5,13 @@ import { createPaymentMove } from '@/api/accounts'
 import { formatMoney, parseAmount } from '@/lib/accounts'
 import { businessToday } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
-import { splitCapped } from '@/lib/settlement'
+import { fillInOrder } from '@/lib/settlement'
 import type { PaymentMove, SettlementPassport } from '@/types/accounts'
 
 /**
  * Move paid money between a party's passports (user, 2026-12-10): tick the passports to pay
- * (each filled with what it owes, editable) and the passports to take from, then "Share
- * equally" takes the total from them (none more than it may give). What moves in must equal
+ * (each filled with what it owes, editable) and the passports to take from, then "Take" fills
+ * them in order up to that total (none more than it may give). What moves in must equal
  * what is taken out. Pending until approved.
  */
 const open = defineModel<boolean>('open', { required: true })
@@ -54,11 +54,11 @@ const sum = (map: Record<number, string>) =>
 const totalIn = computed(() => Math.round(sum(into.value) * 100) / 100)
 const totalOut = computed(() => Math.round(sum(from.value) * 100) / 100)
 
-/** Take the total moving in from the ticked passports, equally, none over what it may give. */
-function shareEqually() {
+/** Take the total moving in from the ticked passports in order, none over what it may give. */
+function takeInOrder() {
   const ids = Object.keys(from.value).map(Number)
   const caps = ids.map((pid) => givers.value.find((p) => p.id === pid)?.can_give ?? 0)
-  const { shares } = splitCapped(totalIn.value, caps)
+  const { shares } = fillInOrder(totalIn.value, caps)
   from.value = Object.fromEntries(ids.map((pid, i) => [pid, toText(shares[i]!)]))
 }
 
@@ -201,9 +201,9 @@ const inputClass =
               type="button"
               class="font-semibold text-primary-700 underline-offset-4 hover:underline"
               data-share
-              @click="shareEqually"
+              @click="takeInOrder"
             >
-              Share ৳ {{ formatMoney(totalIn) }} equally
+              Take ৳ {{ formatMoney(totalIn) }} from these
             </button>
             <span v-else />
             <span class="font-semibold tabular-nums" :data-total="side">

@@ -17,7 +17,7 @@ import type { CompanySummary, ReferenceSummary } from '@/types/passport'
  * company; for each step (Fit, Calling, Visa, Flight) how many passports have done it, the
  * reference's amount per passport, the total, what was paid (filling Fit first) and what is
  * due; then the row's total due. A reference without step amounts owes each passport's whole
- * price at once (no step split). The step amounts are set on Party Rates.
+ * price once it is fit (no step split). The step amounts are set on Party Rates.
  */
 const HEADING = {
   title: 'Passport Step Payment Report',
@@ -141,8 +141,9 @@ const STEP_HEAD: Record<string, string> = {
       <p class="text-sm text-muted print:hidden">
         Each step done adds its amount (Fit, Calling, Visa); Flight is the rest of the price. Paid
         money fills Fit first, then Calling, Visa and Flight. Waiting-for-approval receipts count as
-        paid. Only references with a fit passport are listed. Total due counts only passports at
-        Fit, Calling done or Visa done (not flown ones).
+        paid. Money is for the whole reference: what one passport does not owe pays the others. Only
+        references with a fit passport are listed. Total due counts only passports at Fit, Calling
+        done or Visa done (not flown ones).
         <template v-if="canSetPrices">
           Step amounts are set on
           <RouterLink

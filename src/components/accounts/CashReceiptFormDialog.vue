@@ -13,9 +13,7 @@ import {
 import BankTransferFields from '@/components/accounts/BankTransferFields.vue'
 import MobileBankingFields from '@/components/accounts/MobileBankingFields.vue'
 import { useLastBankFill } from '@/composables/useLastBankFill'
-import ReceiptPassportPicker, {
-  type PassportSelection,
-} from '@/components/accounts/ReceiptPassportPicker.vue'
+import ReferenceDuePanel from '@/components/accounts/ReferenceDuePanel.vue'
 import { checkMobileBanking, formatMoney, parseAmount } from '@/lib/accounts'
 import { businessToday, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
@@ -27,7 +25,6 @@ import type {
   MobileBankingProvider,
   OwnerLoan,
   Party,
-  PartyPassportGroups,
   PartyType,
   PaymentMethod,
 } from '@/types/accounts'
@@ -42,8 +39,8 @@ import type {
  * mobile banking (bKash, Nagad…); a new receipt starts at cash in hand.
  * A party's money also names the business it is for (recruitment; land, solar and railway are
  * inactive, kept only on receipts already saved with one) and, for recruitment, the country (starting at the default country); recruitment
- * money may also say which of the party's passports it pays for, per company with a typed
- * amount, and the receipt amount is then their total.
+ * money is for the whole party, not for ticked passports (user, 2026-12-19): the form shows what
+ * the party owes now, and the API places the money step by step.
  * `receipt` null records a new one, optionally for `presetParty` (and `presetLoan`: a loan
  * return of that loan).
  */
@@ -81,20 +78,9 @@ const bankAccountNumber = ref('')
 const mobileProvider = ref<MobileBankingProvider | ''>('')
 const mobileNumber = ref('')
 const note = ref('')
-const passportSelection = ref<PassportSelection>({})
-/** Company errors from the API, by company id. */
-const companyErrors = ref<Record<number, string>>({})
 const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
 const isSaving = ref(false)
-/** Passports of the party (this country) the money could be ticked against. */
-const tickableCount = ref(0)
-/**
- * Saving with no passports ticked while some could be: asked once. Unticked money stays
- * general (an advance or credit), so on the Payment Report those passports keep their full due.
- */
-const generalWarning = ref(false)
-
 /** Only recruitment takes new money for now; land, solar and railway are inactive (shown greyed). */
 const BUSINESS_TYPES: { value: BusinessType; label: string; active: boolean }[] = [
   { value: 'recruitment', label: 'Recruitment', active: true },
@@ -165,17 +151,6 @@ watch(open, (isOpen) => {
   mobileProvider.value = r?.mobile_provider ?? ''
   mobileNumber.value = r?.mobile_number ?? ''
   note.value = r?.note ?? ''
-  passportSelection.value = Object.fromEntries(
-    (r?.companies ?? []).map((c) => [
-      c.company_id,
-      {
-        passportIds: c.passports.map((p) => p.id),
-        amount: c.amount.toFixed(2),
-        fullPayment: c.is_full_payment,
-      },
-    ]),
-  )
-  companyErrors.value = {}
   errors.value = {}
   banner.value = null
   void loadOptions()
@@ -239,42 +214,9 @@ watch(
   },
 )
 
-/** A party's recruitment money: tick the passports it pays for. */
-const showsPassports = computed(
-  () =>
-    partyType.value === 'client' &&
-    businessType.value === 'recruitment' &&
-    !!party.value &&
-    !!countryCode.value,
-)
-const passportLines = computed(() =>
-  showsPassports.value
-    ? Object.entries(passportSelection.value).map(([companyId, s]) => ({
-        companyId: Number(companyId),
-        ...s,
-      }))
-    : [],
-)
-const hasPassportLines = computed(() => passportLines.value.length > 0)
-// Anything that changes what the money is for asks again.
-watch([passportSelection, party, countryCode, businessType, partyType], () => {
-  generalWarning.value = false
-})
-// Until the new party's / country's passports load, nothing to tick.
-watch([party, countryCode], () => {
-  tickableCount.value = 0
-})
-function onPassportsLoaded(groups: PartyPassportGroups['data']) {
-  tickableCount.value = groups.reduce(
-    (n, g) => n + g.passports.filter((p) => p.can_tick && !p.on_this_receipt).length,
-    0,
-  )
-}
-const linesTotal = computed(
-  () =>
-    Math.round(
-      passportLines.value.reduce((sum, l) => sum + (parseAmount(l.amount).amount ?? 0), 0) * 100,
-    ) / 100,
+/** A party's recruitment money: show what the party owes now. */
+const showsDue = computed(
+  () => partyType.value === 'client' && businessType.value === 'recruitment' && !!party.value,
 )
 
 const fetchPayers = (q: string): Promise<Payer[]> => searchParties(partyType.value, q)
@@ -299,13 +241,7 @@ async function save() {
   const isRecruitment = isClient && businessType.value === 'recruitment'
   if (isRecruitment && !countryCode.value) e.country_code = 'Choose the country.'
   if (!date.value) e.date = 'Choose the date.'
-  const parsed = hasPassportLines.value ? { amount: linesTotal.value } : parseAmount(amount.value)
-  const lineErrors: Record<number, string> = {}
-  for (const line of passportLines.value) {
-    const lineAmount = parseAmount(line.amount)
-    if (lineAmount.error) lineErrors[line.companyId] = lineAmount.error
-  }
-  companyErrors.value = lineErrors
+  const parsed = parseAmount(amount.value)
   if (!method.value) e.payment_method = 'Choose how the money was received.'
   else if (parsed.error) e.amount = parsed.error
   if (isLoanReturn.value && party.value) {
@@ -332,13 +268,7 @@ async function save() {
   const mobile = checkMobileBanking(mobileProvider.value, mobileNumber.value)
   if (method.value === 'mobile_banking') Object.assign(e, mobile.errors)
   errors.value = e
-  if (Object.keys(e).length > 0 || Object.keys(lineErrors).length > 0) return
-  if (showsPassports.value && !hasPassportLines.value && tickableCount.value > 0) {
-    if (!generalWarning.value) {
-      generalWarning.value = true
-      return
-    }
-  }
+  if (Object.keys(e).length > 0) return
 
   const isBank = method.value === 'bank'
   const isMobile = method.value === 'mobile_banking'
@@ -360,14 +290,7 @@ async function save() {
     mobile_provider: isMobile ? mobile.mobile_provider : null,
     mobile_number: isMobile ? mobile.mobile_number : null,
     note: squish(note.value) || null,
-    companies: passportLines.value.map((l) => ({
-      company_id: l.companyId,
-      amount: parseAmount(l.amount).amount!,
-      is_full_payment: l.fullPayment,
-      passport_ids: l.passportIds,
-    })),
   }
-  const sentCompanies = payload.companies.map((c) => c.company_id)
   isSaving.value = true
   try {
     if (props.correction && props.receipt) {
@@ -384,16 +307,12 @@ async function save() {
   } catch (error) {
     if (errorStatus(error) === 422) {
       const all = fieldErrors(error)
-      const byCompany: Record<number, string> = {}
-      const rest: Record<string, string> = {}
-      for (const [key, message] of Object.entries(all)) {
-        const match = /^companies\.(\d+)\./.exec(key)
-        const companyId = match ? sentCompanies[Number(match[1])] : undefined
-        if (companyId !== undefined) byCompany[companyId] ??= message
-        else rest[key.startsWith('companies') ? 'amount' : key] = message
-      }
-      errors.value = rest
-      companyErrors.value = byCompany
+      errors.value = Object.fromEntries(
+        Object.entries(all).map(([key, message]) => [
+          key.startsWith('companies') ? 'amount' : key,
+          message,
+        ]),
+      )
       if (Object.keys(all).length === 0) banner.value = errorMessage(error)
       else if (all.status) banner.value = all.status
     } else if (errorStatus(error) === 403) {
@@ -416,7 +335,7 @@ const segment = (active: boolean) =>
 </script>
 
 <template>
-  <BaseDialog v-model:open="open" :title="title" :busy="isSaving" :wide="showsPassports">
+  <BaseDialog v-model:open="open" :title="title" :busy="isSaving">
     <p
       v-if="banner"
       role="alert"
@@ -533,14 +452,11 @@ const segment = (active: boolean) =>
           </p>
         </div>
 
-        <ReceiptPassportPicker
-          v-if="showsPassports"
-          v-model="passportSelection"
+        <ReferenceDuePanel
+          v-if="showsDue"
           :party-id="party!.id"
-          :country-code="countryCode"
           :receipt-id="receipt?.id ?? null"
-          :errors="companyErrors"
-          @loaded="onPassportsLoaded"
+          :amount="parseAmount(amount).amount ?? null"
         />
       </template>
 
@@ -668,17 +584,6 @@ const segment = (active: boolean) =>
           Amount<span class="text-red-700" aria-hidden="true"> *</span>
         </label>
         <input
-          v-if="hasPassportLines"
-          :id="`${id}-amount`"
-          :value="formatMoney(linesTotal)"
-          type="text"
-          readonly
-          :class="[inputClass, border('amount'), 'bg-slate-50 text-right text-lg tabular-nums']"
-          :aria-describedby="`${id}-amount-hint`"
-          data-lines-total
-        />
-        <input
-          v-else
           :id="`${id}-amount`"
           v-model="amount"
           type="text"
@@ -689,13 +594,6 @@ const segment = (active: boolean) =>
           :aria-invalid="errors.amount ? 'true' : undefined"
         />
         <p v-if="errors.amount" class="mt-1 text-sm text-red-700">{{ errors.amount }}</p>
-        <p
-          v-else-if="hasPassportLines"
-          :id="`${id}-amount-hint`"
-          class="mt-1 text-right text-xs text-muted"
-        >
-          The amount typed for the ticked passports above.
-        </p>
         <p v-else-if="parseAmount(amount).amount" class="mt-1 text-right text-xs text-muted">
           ৳ {{ formatMoney(parseAmount(amount).amount!) }}
         </p>
@@ -716,25 +614,6 @@ const segment = (active: boolean) =>
         <p v-if="errors.note" class="mt-1 text-sm text-red-700">{{ errors.note }}</p>
       </div>
 
-      <div
-        v-if="generalWarning"
-        class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-        role="alert"
-        data-general-warning
-      >
-        <p class="font-semibold">No passports ticked.</p>
-        <p class="mt-1">
-          This party has {{ tickableCount }} passport{{ tickableCount === 1 ? '' : 's' }} here that
-          this money could pay for. Money saved without passports stays general (an advance or
-          credit): on the Payment Report those passports keep showing their full due.
-        </p>
-        <p class="mt-1">
-          Tick the passports this money pays for, or press
-          <span class="font-semibold">Save without passports</span> if it is not for particular
-          passports.
-        </p>
-      </div>
-
       <div class="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
         <button
           type="button"
@@ -748,13 +627,11 @@ const segment = (active: boolean) =>
           {{
             isSaving
               ? 'Saving…'
-              : generalWarning
-                ? 'Save without passports'
-                : correction
-                  ? 'Send edit for approval'
-                  : isEdit
-                    ? 'Save changes'
-                    : 'Save receipt'
+              : correction
+                ? 'Send edit for approval'
+                : isEdit
+                  ? 'Save changes'
+                  : 'Save receipt'
           }}
         </button>
       </div>

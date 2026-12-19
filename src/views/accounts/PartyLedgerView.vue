@@ -394,13 +394,13 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
                     :class="[actionClass, 'text-primary-700']"
                     data-passport-price
                   >
-                    Visa price
+                    Payment report
                   </RouterLink>
                   <span
                     v-else-if="line.passport_entry_id"
                     class="px-2 text-xs text-muted"
                     data-passport-price
-                    >Visa price</span
+                    >Passport step</span
                   >
                   <RouterLink
                     v-else-if="line.reference"

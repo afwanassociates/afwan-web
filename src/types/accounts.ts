@@ -349,8 +349,10 @@ export interface LedgerLine {
   reference: string | null
   cash_receipt_id: number | null
   cash_payment_id: number | null
-  /** A passport's price line (kept by the passport's price; not edited by hand). */
+  /** A passport step line (Fit, Calling…): one per day, company and step; not edited by hand. */
   passport_entry_id?: number | null
+  /** The entry numbers behind a step line. */
+  passports?: number[]
   is_manual: boolean
   debit: number
   credit: number
@@ -471,8 +473,6 @@ export interface PartyPassport {
   receipts: { id: number; receipt_no: string; is_full_payment: boolean; is_approved: boolean }[]
   /** Paid by the receipt being edited (may be unticked). */
   on_this_receipt: boolean
-  /** Part paid: on a new receipt it comes ticked and cannot be unticked until paid off. */
-  must_include?: boolean
   /** Not paid off by another receipt, and priced: may be ticked. */
   can_tick: boolean
   /** The locked price (null: no standard or party rate yet; cannot be ticked). */
@@ -498,7 +498,8 @@ export interface PartyPassportGroups {
     counts: PassportPaymentCounts
     passports: PartyPassport[]
   }[]
-  meta: { counts: PassportPaymentCounts }
+  /** advance: the party's money no passport owes yet. */
+  meta: { counts: PassportPaymentCounts; advance?: number }
 }
 
 export interface CashReceiptPayload {
@@ -521,7 +522,7 @@ export interface CashReceiptPayload {
   mobile_provider: MobileBankingProvider | null
   mobile_number: string | null
   note: string | null
-  /** A party's recruitment cash only: per company the amount and the ticked passports. */
+  /** Older receipts named passports per company; the form no longer sends them. */
   companies?: {
     company_id: number
     amount: number
@@ -930,7 +931,7 @@ export interface PaymentReportCounts extends PassportPaymentCounts {
   returned_credit: number
 }
 
-/** One receipt behind a passport: its company line's amount split over the line's passports. */
+/** One older receipt naming a passport. */
 export interface PaymentReportReceipt {
   id: number
   receipt_no: string
@@ -939,7 +940,7 @@ export interface PaymentReportReceipt {
   is_full_payment: boolean
   line_amount: number
   line_passports: number
-  /** This passport's share of line_amount: equal, none over its due when saved. */
+  /** The part of line_amount saved against this passport. */
   share: number
 }
 
@@ -959,9 +960,9 @@ export interface PaymentReportPassport {
   /** Locked price (null: no rate when entered). */
   price: number | null
   price_source: PriceSource | null
-  /** Shares on approved receipts. */
+  /** The part of the reference's approved money paying for it. */
   paid_amount: number
-  /** Shares on receipts waiting for approval or returned. */
+  /** The same from receipts waiting for approval or returned. */
   pending_amount: number
   /** price - paid - pending (negative: credit); null without a price. */
   due: number | null
@@ -1021,6 +1022,8 @@ export interface PaymentReportReference {
   due: number | null
   due_now?: number | null
   no_price: number
+  /** Money no passport owes yet (in paid_amount and pending_amount). */
+  advance?: number
   companies: PaymentReportCompany[]
   /** The party's receipts, newest first, each with its whole amount. */
   receipts: PaymentReportPartyReceipt[]

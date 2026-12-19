@@ -12,7 +12,7 @@ import type { ClearanceSummary, SettlementPassport } from '@/types/accounts'
  * Clear a party's passports (user, 2026-12-10): flown (Flight done) or returned, nothing
  * waiting for approval, nothing left to pay or refund. A ticked passport that still owes is
  * paid off with money moved from the party's other passports (the ticked "take from" ones,
- * equally, none more than it may give), approved with the clearance.
+ * in order, none more than it may give), approved with the clearance.
  */
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ partyId: number; passports: SettlementPassport[] }>()

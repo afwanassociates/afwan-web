@@ -170,7 +170,7 @@ describe('PartySettlementCard', () => {
 
     expect($('[data-pay-off] legend')!.textContent).toContain('৳ 33,333.34 still owed')
     expect(body().querySelectorAll('[data-giver]')).toHaveLength(4)
-    expect($('[data-giver="3"] [data-take]')!.textContent).toContain('− ৳ 8,333.33')
+    expect($('[data-giver="3"] [data-take]')!.textContent).toContain('− ৳ 33,333.33')
     expect($('[data-summary]')!.textContent).toContain('2 passports · ৳ 1,00,000.00')
 
     inClear<HTMLButtonElement>('[data-submit]')!.click()
@@ -181,8 +181,9 @@ describe('PartySettlementCard', () => {
     expect(payload.passport_ids).toEqual([1, 2])
     const moved = payload.moves.reduce((sum, l) => sum + l.amount, 0)
     expect(Math.abs(moved)).toBeLessThan(0.005)
+    // In order: the first gives all it has, the next only what is still needed.
     expect(payload.moves.filter((l) => l.amount < 0).map((l) => l.passport_entry_id)).toEqual([
-      3, 4, 5, 6,
+      3, 4,
     ])
     expect(fetchPartySettlement).toHaveBeenCalledTimes(2)
     expect(wrapper.emitted('changed')).toHaveLength(1)
@@ -207,14 +208,13 @@ describe('PartySettlementCard', () => {
     expect(inClear('[data-error]')!.textContent).toContain('Receive the rest first.')
   })
 
-  it('moves money between passports, shared equally', async () => {
+  it('moves money between passports, taken in order', async () => {
     await mountCard()
     await wrapper.get('[data-open-move]').trigger('click')
     await flushPromises()
 
     tick($('[data-side="into"] [data-passport="1"] input'))
     tick($('[data-side="from"] [data-passport="3"] input'))
-    tick($('[data-side="from"] [data-passport="4"] input'))
     await flushPromises()
     $<HTMLButtonElement>('[data-share]')!.click()
     await flushPromises()
@@ -227,8 +227,7 @@ describe('PartySettlementCard', () => {
       note: null,
       lines: [
         { passport_entry_id: 1, amount: 16666.67 },
-        { passport_entry_id: 3, amount: -8333.33 },
-        { passport_entry_id: 4, amount: -8333.34 },
+        { passport_entry_id: 3, amount: -16666.67 },
       ],
     })
   })

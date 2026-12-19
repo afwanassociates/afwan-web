@@ -183,13 +183,13 @@ afterEach(() => {
 })
 
 describe('PartyLedgerView', () => {
-  it("shows a passport's price line, opening the payment report for the accounts head", async () => {
+  it("shows a passport step line, opening the payment report for the accounts head", async () => {
     const priceLine = {
       id: 13,
       date: '2026-11-11',
       type: 'receivable' as const,
       type_label: 'Receivable',
-      note: 'Passport #21 RAHIM · Top Glove',
+      note: 'Fit · Top Glove · 1 × 45,000.00',
       reference: 'Passport #21',
       cash_receipt_id: null,
       cash_payment_id: null,
@@ -205,14 +205,14 @@ describe('PartyLedgerView', () => {
     await mountView()
     const row = () => wrapper.get('[data-line="13"]')
     expect(row().text()).toContain('Passport #21')
-    expect(row().get('[data-passport-price]').text()).toBe('Visa price')
+    expect(row().get('[data-passport-price]').text()).toBe('Passport step')
     expect(row().find('a[data-passport-price]').exists()).toBe(false)
     expect(row().find('[data-voucher]').exists()).toBe(false)
     wrapper.unmount()
 
     await mountView('/accounts/parties/5', 'accounts_head')
     const link = row().get('a[data-passport-price]')
-    expect(link.text()).toBe('Visa price')
+    expect(link.text()).toBe('Payment report')
     expect(link.attributes('href')).toBe('/payment-report?reference_id=5')
   })
 

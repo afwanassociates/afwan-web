@@ -1,20 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { balanceText, payOffLines, splitCapped } from '../settlement'
+import { balanceText, fillInOrder, payOffLines } from '../settlement'
 import { formatMoney } from '../accounts'
 import { makeSettlementPassport, sixPassports } from '@/test/settlement'
 
-describe('splitCapped', () => {
-  it('shares equally, the rounding to the largest', () => {
-    expect(splitCapped(100, [50, 50, 50])).toEqual({ shares: [33.33, 33.33, 33.34], left: 0 })
-  })
-
-  it('gives no one more than its cap, the rest to the others', () => {
-    expect(splitCapped(100, [10, 100, 100])).toEqual({ shares: [10, 45, 45], left: 0 })
+describe('fillInOrder', () => {
+  it('fills the first up to its cap, then the next', () => {
+    expect(fillInOrder(100, [50, 30, 50])).toEqual({ shares: [50, 30, 20], left: 0 })
+    expect(fillInOrder(40, [50, 50])).toEqual({ shares: [40, 0], left: 0 })
   })
 
   it('says what could not be placed', () => {
-    expect(splitCapped(100, [20, 30])).toEqual({ shares: [20, 30], left: 50 })
-    expect(splitCapped(100, [])).toEqual({ shares: [], left: 100 })
+    expect(fillInOrder(100, [20, 30])).toEqual({ shares: [20, 30], left: 50 })
+    expect(fillInOrder(100, [])).toEqual({ shares: [], left: 100 })
   })
 })
 
@@ -30,9 +27,10 @@ describe('payOffLines', () => {
       { passport_entry_id: 2, amount: 16666.67 },
     ])
     const out = lines.slice(2)
-    expect(out.map((l) => l.passport_entry_id)).toEqual([3, 4, 5, 6])
+    // In order: the first gives all it has, the last only what is still needed.
+    expect(out[0]!.passport_entry_id).toBe(3)
+    expect(out[0]!.amount).toBe(-all[2]!.can_give)
     expect(out.reduce((sum, l) => sum + l.amount, 0)).toBeCloseTo(-33333.34, 2)
-    expect(out.every((l) => Math.abs(l.amount + 8333.33) < 0.02)).toBe(true)
   })
 
   it('needs nothing for settled passports, and says what is missing', () => {

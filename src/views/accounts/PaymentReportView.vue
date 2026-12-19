@@ -658,6 +658,13 @@ usePageHeading(() => HEADING)
                     {{ group.counts.returned_paid === 1 ? 'passport' : 'passports' }}: credit to
                     refund or use for other passports
                   </p>
+                  <p
+                    v-if="(group.advance ?? 0) > 0.004"
+                    class="mt-1 text-xs font-semibold text-sky-700"
+                    data-reference-advance
+                  >
+                    {{ formatMoney(group.advance!) }} advance: no passport owes it yet
+                  </p>
                   <!-- Received share of the price (short, inline) -->
                   <div class="mt-2 flex items-center gap-2" data-reference-progress>
                     <div
