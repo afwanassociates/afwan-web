@@ -73,6 +73,13 @@ const ROUTE_NAMES = [
   'agent-changes',
 ]
 
+/** Pages whose menu item is highlighted by their real address (a report group's tabs). */
+const REAL_PATHS: Record<string, string> = {
+  companies: '/reports/companies',
+  'reference-report': '/reports/references',
+  'agent-report': '/staff/agents/report',
+}
+
 async function mountAs(role: Role, path = '/home') {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -82,7 +89,11 @@ async function mountAs(role: Role, path = '/home') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      ...ROUTE_NAMES.map((name) => ({ path: `/${name}`, name, component: Empty })),
+      ...ROUTE_NAMES.map((name) => ({
+        path: REAL_PATHS[name] ?? `/${name}`,
+        name,
+        component: Empty,
+      })),
       { path: '/:step', name: 'step-page', component: Empty },
       { path: '/admin/settings', name: 'settings', component: Empty },
       { path: '/admin/settings/countries', name: 'settings-page', component: Empty },
@@ -138,11 +149,7 @@ describe('StaffLayout menu', () => {
       [
         'Dashboard',
         'Payment Report',
-        'Company Report',
-        'Reference Report',
-        'Processing Agent Report',
-        'Processing Agent Payments',
-        'Malaysia Agent Payments',
+        'Passport Report',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -155,11 +162,7 @@ describe('StaffLayout menu', () => {
       [
         'Dashboard',
         'Payment Report',
-        'Company Report',
-        'Reference Report',
-        'Processing Agent Report',
-        'Processing Agent Payments',
-        'Malaysia Agent Payments',
+        'Passport Report',
         'All Passports',
         'Returned Passports',
         'Approvals',
@@ -169,9 +172,7 @@ describe('StaffLayout menu', () => {
       'data_entry',
       [
         'Dashboard',
-        'Company Report',
-        'Reference Report',
-        'Processing Agent Report',
+        'Passport Report',
         'All Passports',
         'Returned Passports',
         'Add Passport',
@@ -187,9 +188,7 @@ describe('StaffLayout menu', () => {
       'operation_head',
       [
         'Dashboard',
-        'Company Report',
-        'Reference Report',
-        'Processing Agent Report',
+        'Passport Report',
         'All Passports',
         'Returned Passports',
         'Add Passport',
@@ -211,11 +210,8 @@ describe('StaffLayout menu', () => {
       'accounts',
       [
         'Dashboard',
-        'Company Report',
-        'Reference Report',
-        'Processing Agent Report',
-        'Processing Agent Payments',
-        'Malaysia Agent Payments',
+        'Payment Report',
+        'Passport Report',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
@@ -229,11 +225,7 @@ describe('StaffLayout menu', () => {
       [
         'Dashboard',
         'Payment Report',
-        'Company Report',
-        'Reference Report',
-        'Processing Agent Report',
-        'Processing Agent Payments',
-        'Malaysia Agent Payments',
+        'Passport Report',
         'All Passports',
         'Returned Passports',
         'Party / Owner',
@@ -255,19 +247,19 @@ describe('StaffLayout menu', () => {
   })
 
   it.each(['super_admin', 'admin', 'data_entry', 'accounts'] as const)(
-    'shows %s the "Company Report" and "Reference Report" under Dashboard in the sidebar',
+    'shows %s one "Passport Report" link, highlighted on each of its tabs',
     async (role) => {
-      await mountAs(role, '/companies')
-
-      const links = wrapper.findAll('nav[aria-label="Staff portal"] a')
-      // Right after Dashboard (and the Payment Report, for the roles that have it).
-      const first = links.findIndex((a) => a.find('[data-label]').text() === 'Company Report')
-      const expected = links[1]!.find('[data-label]').text() === 'Payment Report' ? 2 : 1
-      expect(first).toBe(expected)
-      expect(links[first]!.attributes('href')).toBe('/companies')
-      expect(wrapper.find('nav[aria-label="Reports"]').exists()).toBe(false)
-      expect(links[first + 1]!.find('[data-label]').text()).toBe('Reference Report')
-      expect(links[first + 1]!.attributes('href')).toBe('/reference-report')
+      for (const path of ['/reports/companies', '/reports/references', '/staff/agents/report']) {
+        await mountAs(role, path)
+        const link = wrapper
+          .findAll('nav[aria-label="Staff portal"] a')
+          .find((a) => a.find('[data-label]').text() === 'Passport Report')!
+        // The first tab (user, 2026-12-21: Reference, Processing Agent, then Company).
+        expect(link.attributes('href')).toBe('/reports/references')
+        expect(link.attributes('aria-current')).toBe('page')
+        wrapper.unmount()
+      }
+      await mountAs(role)
     },
   )
 
@@ -409,7 +401,20 @@ describe('StaffLayout menu', () => {
     expect(wrapper.get('#nav-group-reports').text()).not.toContain('Payment Report')
   })
 
-  it('puts the three reports in one Reports dropdown under Dashboard', async () => {
+  it('opens the first Payment Report tab the role may open', async () => {
+    const href = () => wrapper.get('#nav-group-reports').findAll('a')[0]!.attributes('href')
+    await mountAs('accounts_head')
+    await wrapper.get('[data-nav-group="reports"]').trigger('click')
+    expect(href()).toBe('/payment-report')
+    wrapper.unmount()
+
+    // Accounts staff have the two agent tabs only.
+    await mountAs('accounts')
+    await wrapper.get('[data-nav-group="reports"]').trigger('click')
+    expect(href()).toBe('/accounts-agent-payments')
+  })
+
+  it('puts Passport Report in the Reports dropdown under Dashboard', async () => {
     await mountAs('operation_head')
 
     const toggle = wrapper.get('[data-nav-group="reports"]')
@@ -421,15 +426,15 @@ describe('StaffLayout menu', () => {
         .get('#nav-group-reports')
         .findAll('[data-label]')
         .map((l) => l.text()),
-    ).toEqual(['Company Report', 'Reference Report', 'Processing Agent Report'])
+    ).toEqual(['Passport Report'])
     // Not loose in the menu any more.
     expect(wrapper.findAll('nav > ul > li > a [data-label]').map((l) => l.text())).not.toContain(
-      'Company Report',
+      'Passport Report',
     )
   })
 
   it('keeps the Reports dropdown open on one of its pages', async () => {
-    await mountAs('operation_head', '/agent-report')
+    await mountAs('operation_head', '/staff/agents/report')
 
     expect(wrapper.get('[data-nav-group="reports"]').attributes('aria-expanded')).toBe('true')
   })
@@ -513,7 +518,7 @@ describe('StaffLayout menu', () => {
     expect(labels).toContain('Recruitment Agent Approvals')
     expect(labels).toContain('Companies')
     expect(labels).not.toContain('References')
-    expect(labels).not.toContain('Company Report')
+    expect(labels).not.toContain('Passport Report')
     expect(labels).not.toContain('All Passports')
     expect(wrapper.find('[data-nav-group="reports"]').exists()).toBe(false)
   })

@@ -426,40 +426,27 @@ usePageHeading(() => HEADING)
               />
             </svg>
           </span>
-          Total due
+          Due now
         </dt>
         <dd
           class="mt-0.5 text-xl break-words tabular-nums"
-          :class="dueClass(summary?.due ?? null)"
-          data-summary-due
-        >
-          {{ summary ? dueText(summary.due) : '–' }}
-        </dd>
-        <dd
-          v-if="summary && summary.returned_credit > 0"
-          class="mt-0.5 text-xs text-sky-700"
-          data-summary-returned-credit
-        >
-          after {{ formatMoney(summary.returned_credit) }} credit for returned passports
-        </dd>
-        <dd
-          v-if="summary && summary.due_now != null"
-          class="mt-0.5 text-xs font-semibold text-red-700"
+          :class="dueClass(summary?.due_now ?? null)"
           data-summary-due-now
         >
-          Due now (steps done): {{ formatMoney(summary.due_now) }}
+          {{ summary ? dueText(summary.due_now ?? null) : '–' }}
+        </dd>
+        <dd
+          v-if="summary && (summary.advance_held ?? 0) > 0.004"
+          class="mt-0.5 text-xs text-sky-700"
+          data-summary-advance
+        >
+          Advance held: {{ formatMoney(summary.advance_held!) }}
+        </dd>
+        <dd v-if="summary" class="mt-0.5 text-xs text-muted" data-summary-due>
+          Full price still to come: {{ dueText(summary.due) }}
         </dd>
       </div>
     </dl>
-    <p class="mt-3 text-sm">
-      <RouterLink
-        :to="{ name: 'payment-report-steps' }"
-        class="font-semibold text-primary-700 underline-offset-4 hover:underline"
-        data-steps-link
-        >Passport Step Payment Report →</RouterLink
-      >
-      <span class="text-muted"> Fit, Calling, Visa and Flight: passports, paid and due.</span>
-    </p>
     <p
       v-if="summary && summary.no_price > 0"
       class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
@@ -648,23 +635,6 @@ usePageHeading(() => HEADING)
                       · <span class="text-violet-700">{{ group.counts.returned }} returned</span>
                     </template>
                   </p>
-                  <p
-                    v-if="group.counts.returned_credit > 0"
-                    class="mt-1 text-xs font-semibold text-sky-700"
-                    data-reference-returned-credit
-                  >
-                    {{ formatMoney(group.counts.returned_credit) }} paid for
-                    {{ group.counts.returned_paid }} returned
-                    {{ group.counts.returned_paid === 1 ? 'passport' : 'passports' }}: credit to
-                    refund or use for other passports
-                  </p>
-                  <p
-                    v-if="(group.advance ?? 0) > 0.004"
-                    class="mt-1 text-xs font-semibold text-sky-700"
-                    data-reference-advance
-                  >
-                    {{ formatMoney(group.advance!) }} advance: no passport owes it yet
-                  </p>
                   <!-- Received share of the price (short, inline) -->
                   <div class="mt-2 flex items-center gap-2" data-reference-progress>
                     <div
@@ -687,7 +657,23 @@ usePageHeading(() => HEADING)
                     </span>
                   </div>
                 </div>
-                <dl class="grid w-full grid-cols-3 gap-2 text-right sm:w-auto sm:gap-3">
+                <dl
+                  class="grid w-full gap-2 text-right sm:w-auto sm:gap-3"
+                  :class="
+                    (group.advance_held ?? 0) > 0.004 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+                  "
+                >
+                  <!-- Money received but not owed yet: only when there is some. -->
+                  <div
+                    v-if="(group.advance_held ?? 0) > 0.004"
+                    class="rounded-lg bg-sky-50 px-3 py-2 ring-1 ring-sky-200"
+                    data-reference-advance
+                  >
+                    <dt class="text-xs font-medium text-sky-800">Advance held</dt>
+                    <dd class="font-semibold text-sky-700 tabular-nums">
+                      {{ formatMoney(group.advance_held!) }}
+                    </dd>
+                  </div>
                   <div class="rounded-lg bg-white px-3 py-2 ring-1 ring-stroke">
                     <dt class="text-xs font-medium text-muted">Visa price</dt>
                     <dd class="font-semibold text-ink tabular-nums">

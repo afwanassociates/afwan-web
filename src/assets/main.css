@@ -177,6 +177,27 @@
  * Design system: flat pill buttons, clean bordered cards
  * ------------------------------------------------------------------------- */
 @layer components {
+  /*
+   * A wide report table on a narrow screen: the first column (company, reference, agent) stays
+   * on the left while the numbers slide sideways (user, 2026-12-21). Cells spanning the row
+   * (an opened passports panel) are left as they are.
+   */
+  .pin-first-col > :is(thead, tbody, tfoot) > tr > :first-child:not([colspan]) {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: white;
+    box-shadow: inset -1px 0 0 var(--color-stroke);
+  }
+  .pin-first-col > tfoot > tr > :first-child:not([colspan]) {
+    background: var(--color-primary-50);
+  }
+  @media (max-width: 639px) {
+    .pin-first-col > :is(thead, tbody, tfoot) > tr > :first-child:not([colspan]) {
+      max-width: 8.5rem;
+    }
+  }
+
   /* Base pill button. Colour comes from a modifier (.btn-accent, .btn-primary, .btn-white). */
   .btn {
     display: inline-flex;

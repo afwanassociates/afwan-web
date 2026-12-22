@@ -162,7 +162,11 @@ async function mountView(path = '/accounts/parties/5', role: Role = 'accounts') 
         name: 'accounts-cash-payments',
         component: { template: '<div />' },
       },
-      { path: '/payment-report', name: 'payment-report', component: { template: '<div />' } },
+      {
+        path: '/payment-report/passports',
+        name: 'payment-report-passports',
+        component: { template: '<div />' },
+      },
     ],
   })
   await router.push(path)
@@ -183,7 +187,7 @@ afterEach(() => {
 })
 
 describe('PartyLedgerView', () => {
-  it("shows a passport step line, opening the payment report for the accounts head", async () => {
+  it('shows a passport step line, opening the payment report for the accounts head', async () => {
     const priceLine = {
       id: 13,
       date: '2026-11-11',
@@ -213,7 +217,7 @@ describe('PartyLedgerView', () => {
     await mountView('/accounts/parties/5', 'accounts_head')
     const link = row().get('a[data-passport-price]')
     expect(link.text()).toBe('Payment report')
-    expect(link.attributes('href')).toBe('/payment-report?reference_id=5')
+    expect(link.attributes('href')).toBe('/payment-report/passports?reference_id=5')
   })
 
   it("shows the party's passports by company, without paid or unpaid per passport", async () => {

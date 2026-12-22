@@ -390,7 +390,7 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
                   </button>
                   <RouterLink
                     v-else-if="line.passport_entry_id && canOpenPaymentReport && party"
-                    :to="{ name: 'payment-report', query: { reference_id: party.id } }"
+                    :to="{ name: 'payment-report-passports', query: { reference_id: party.id } }"
                     :class="[actionClass, 'text-primary-700']"
                     data-passport-price
                   >

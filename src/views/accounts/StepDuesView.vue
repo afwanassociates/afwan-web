@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
 import { fetchStepDues } from '@/api/accounts'
 import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
@@ -8,8 +8,7 @@ import { usePageHeading } from '@/composables/usePageHeading'
 import { formatMoney } from '@/lib/accounts'
 import { countryName } from '@/lib/companyReport'
 import { errorMessage, errorStatus } from '@/lib/errors'
-import { can } from '@/lib/permissions'
-import type { StepDueCell, StepDueRow, StepDues } from '@/types/accounts'
+import type { StepDueRow, StepDues } from '@/types/accounts'
 import type { CompanySummary, ReferenceSummary } from '@/types/passport'
 
 /**
@@ -18,6 +17,9 @@ import type { CompanySummary, ReferenceSummary } from '@/types/passport'
  * reference's amount per passport, the total, what was paid (filling Fit first) and what is
  * due; then the row's total due. A reference without step amounts owes each passport's whole
  * price once it is fit (no step split). The step amounts are set on Party Rates.
+ * The user's pick of four layouts (2026-12-19): step buttons over one simple table. All: passports
+ * per step with the row's total, paid and due; one step (?step=): its passports, rate, total,
+ * paid and due, only the rows that reached it. The headings and the Total row are pinned.
  */
 const HEADING = {
   title: 'Passport Step Payment Report',
@@ -66,124 +68,164 @@ async function fetchCompanies(query: string): Promise<CompanySummary[]> {
 }
 
 const steps = computed(() => report.value?.steps ?? [])
-const rows = computed(() => report.value?.data ?? [])
-const canSetPrices = computed(() => can('accounts.set_prices'))
 
-const money = (value: number) => (Math.abs(value) < 0.005 ? '0' : formatMoney(value))
-const rate = (row: StepDueRow, cell: StepDueCell) =>
-  !row.has_steps ? '—' : cell.rate === null ? (cell.qty ? 'varies' : '—') : money(cell.rate)
+/** The step shown (?step=), or null for all of them. */
+const route = useRoute()
+const router = useRouter()
+const step = computed(() => steps.value.find((s) => s.key === route.query.step) ?? null)
+function showStep(key: string | null) {
+  const query = { ...route.query }
+  if (key) query.step = key
+  else delete query.step
+  router.replace({ query })
+}
+
+/** One step lists only the rows with passports that reached it. */
+const rows = computed(() => {
+  const all = report.value?.data ?? []
+  const key = step.value?.key
+  return key ? all.filter((row) => row.steps[key].qty > 0) : all
+})
+
+/** Paid toward the steps done (an advance is not): what fills the step columns. */
+const paidForSteps = (row: StepDueRow) =>
+  row.has_steps
+    ? steps.value.reduce((sum, s) => sum + row.steps[s.key].paid, 0)
+    : Math.min(row.paid, row.total)
+
+/** The Total, Paid and Due of a row; null: no amounts for this step (no step amounts set). */
+const amounts = (row: StepDueRow) => {
+  if (!step.value) return { total: row.total, paid: paidForSteps(row), due: row.due }
+  return row.has_steps ? row.steps[step.value.key] : null
+}
+const totals = computed(() => {
+  const t = report.value!.totals
+  if (step.value) return t.steps[step.value.key]
+  return {
+    total: t.total,
+    paid: rows.value.reduce((sum, r) => sum + paidForSteps(r), 0),
+    due: t.due,
+  }
+})
+
+/** Short amounts: no .00 (paisa still show when there are any). */
+const money = (value: number) =>
+  Math.abs(value) < 0.005 ? '0' : formatMoney(value).replace(/\.00$/, '')
+const rate = (row: StepDueRow) => {
+  const cell = step.value && row.has_steps ? row.steps[step.value.key] : null
+  return !cell ? '—' : cell.rate === null ? 'varies' : money(cell.rate)
+}
 
 function print() {
   window.print()
 }
 
-const th =
-  'border border-stroke px-2 py-2 text-[11px] font-semibold tracking-wide whitespace-nowrap uppercase'
-const td = 'border border-stroke px-2 py-1.5 tabular-nums whitespace-nowrap'
-/** One colour per step, as on the sheet. */
-const STEP_HEAD: Record<string, string> = {
-  medical: 'bg-blue-600 text-white',
-  calling: 'bg-slate-800 text-white',
-  visa: 'bg-indigo-800 text-white',
-  flight: 'bg-red-900 text-white',
-}
+const th = 'px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase'
+const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
 </script>
 
 <template>
   <div class="mx-auto max-w-[100rem]">
     <h1 class="sr-only">{{ HEADING.title }}</h1>
 
-    <div class="glass-card flex flex-wrap items-end gap-3 p-4 print:hidden" data-filters>
-      <div class="w-full sm:w-72">
-        <SearchSelect
-          v-model="reference"
-          :fetch="fetchReferences"
-          :subtitle-of="(item: ReferenceSummary) => item.type_label"
-          label="Reference"
-          placeholder="Search reference…"
-          none-label="All references"
-          clearable
-          data-reference-filter
-        />
-      </div>
-      <div class="w-full sm:w-72">
-        <SearchSelect
-          v-model="company"
-          :fetch="fetchCompanies"
-          :subtitle-of="(item: CompanySummary) => item.country?.name"
-          label="Company"
-          placeholder="Search company…"
-          none-label="All companies"
-          clearable
-          data-company-filter
-        />
-      </div>
-      <div class="ml-auto flex gap-2">
-        <RouterLink
-          :to="{ name: 'payment-report' }"
-          class="rounded-full px-4 py-2 text-sm font-semibold text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50"
-          >Payment report</RouterLink
+    <section
+      class="glass-card p-3 sm:px-4 print:p-0 print:shadow-none"
+      aria-label="Passport step payment"
+      :aria-busy="loading ? 'true' : 'false'"
+    >
+      <div class="mb-3 flex flex-wrap items-center gap-2 print:hidden" data-filters>
+        <div
+          role="group"
+          aria-label="Step"
+          class="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 xl:mr-auto"
         >
+          <button
+            v-for="s in [null, ...steps]"
+            :key="s?.key ?? 'all'"
+            type="button"
+            class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors"
+            :class="
+              (step?.key ?? null) === (s?.key ?? null)
+                ? 'bg-primary-900 text-white shadow-sm'
+                : 'text-slate-700 hover:bg-white'
+            "
+            :aria-pressed="(step?.key ?? null) === (s?.key ?? null) ? 'true' : 'false'"
+            :data-step="s?.key ?? 'all'"
+            @click="showStep(s?.key ?? null)"
+          >
+            {{ s?.label ?? 'All' }}
+            <span v-if="s && report" class="tabular-nums opacity-75" data-step-count>{{
+              report.totals.steps[s.key].qty
+            }}</span>
+          </button>
+        </div>
+        <div class="w-full sm:w-48">
+          <SearchSelect
+            v-model="reference"
+            :fetch="fetchReferences"
+            :subtitle-of="(item: ReferenceSummary) => item.type_label"
+            label="Reference"
+            label-hidden
+            placeholder="All references"
+            none-label="All references"
+            clearable
+            data-reference-filter
+          />
+        </div>
+        <div class="w-full sm:w-48">
+          <SearchSelect
+            v-model="company"
+            :fetch="fetchCompanies"
+            :subtitle-of="(item: CompanySummary) => item.country?.name"
+            label="Company"
+            label-hidden
+            placeholder="All companies"
+            none-label="All companies"
+            clearable
+            data-company-filter
+          />
+        </div>
         <button type="button" class="btn btn-primary text-sm" data-print @click="print">
           Print
         </button>
       </div>
-    </div>
 
-    <p v-if="loadError" role="alert" class="glass-card mt-4 p-4 text-red-700">{{ loadError }}</p>
-
-    <section
-      v-else-if="report"
-      class="glass-card mt-4 p-4 sm:p-6 print:p-0 print:shadow-none"
-      aria-label="Passport step payment"
-      :aria-busy="loading ? 'true' : 'false'"
-    >
-      <p class="text-sm text-muted print:hidden">
-        Each step done adds its amount (Fit, Calling, Visa); Flight is the rest of the price. Paid
-        money fills Fit first, then Calling, Visa and Flight. Waiting-for-approval receipts count as
-        paid. Money is for the whole reference: what one passport does not owe pays the others. Only
-        references with a fit passport are listed. Total due counts only passports at Fit, Calling
-        done or Visa done (not flown ones).
-        <template v-if="canSetPrices">
-          Step amounts are set on
-          <RouterLink
-            :to="{ name: 'accounts-party-rates', query: { tab: 'steps' } }"
-            class="font-semibold underline underline-offset-2"
-            >Party Rates</RouterLink
-          >.
-        </template>
+      <p v-if="loadError" role="alert" class="py-4 text-red-700">{{ loadError }}</p>
+      <p v-else-if="report && !rows.length" class="py-6 text-center text-muted" data-empty>
+        {{
+          step
+            ? `No passport has reached ${step.label} yet.`
+            : 'No reference has a passport at Fit or later.'
+        }}
       </p>
 
-      <p v-if="!rows.length" class="mt-6 py-6 text-center text-muted" data-empty>
-        No reference has a passport at Fit or later.
-      </p>
-
-      <div v-else class="mt-4 overflow-x-auto">
-        <table class="w-full border-collapse text-left text-xs" data-step-table>
+      <!-- The headings and the Total row stay in place; only the rows scroll. -->
+      <div
+        v-else-if="report"
+        class="step-scroll"
+        role="region"
+        aria-label="Step payments by reference and company"
+        tabindex="0"
+        data-table-scroll
+      >
+        <p class="mb-2 hidden font-semibold print:block">{{ step?.label ?? 'All steps' }}</p>
+        <table class="step-table w-full text-left text-sm" data-step-table>
           <thead>
-            <tr class="bg-red-950 text-white">
-              <th scope="col" rowspan="2" :class="th">Agent ID</th>
-              <th scope="col" rowspan="2" :class="th">Agent name</th>
-              <th scope="col" rowspan="2" :class="th">Company</th>
-              <th
-                v-for="s in steps"
-                :key="s.key"
-                scope="colgroup"
-                colspan="5"
-                :class="[th, 'text-center', STEP_HEAD[s.key]]"
-              >
-                {{ s.label }}
-              </th>
-              <th scope="col" rowspan="2" :class="[th, 'text-right']">Total due</th>
-            </tr>
             <tr>
-              <template v-for="s in steps" :key="s.key">
-                <th scope="col" :class="[th, 'text-right', STEP_HEAD[s.key]]">Qty</th>
-                <th scope="col" :class="[th, 'text-right', STEP_HEAD[s.key]]">Rate</th>
-                <th scope="col" :class="[th, 'text-right', STEP_HEAD[s.key]]">Total</th>
-                <th scope="col" :class="[th, 'text-right', STEP_HEAD[s.key]]">Paid</th>
-                <th scope="col" :class="[th, 'text-right', STEP_HEAD[s.key]]">Due</th>
+              <th scope="col" :class="th">Agent</th>
+              <th scope="col" :class="th">Company</th>
+              <template v-if="step">
+                <th scope="col" :class="[th, 'text-right']">Passports</th>
+                <th scope="col" :class="[th, 'text-right']">Rate</th>
               </template>
+              <template v-else>
+                <th v-for="s in steps" :key="s.key" scope="col" :class="[th, 'text-center']">
+                  {{ s.label }}
+                </th>
+              </template>
+              <th scope="col" :class="[th, 'text-right']">Total</th>
+              <th scope="col" :class="[th, 'text-right']">Paid</th>
+              <th scope="col" :class="[th, 'text-right']">Due</th>
             </tr>
           </thead>
           <tbody>
@@ -192,75 +234,103 @@ const STEP_HEAD: Record<string, string> = {
               :key="`${row.reference.id}-${row.company.id}`"
               :data-row="`${row.reference.id}-${row.company.id}`"
             >
-              <td :class="[td, 'font-mono']">{{ row.reference.code }}</td>
-              <td :class="[td, 'font-semibold whitespace-normal text-ink']">
-                {{ row.reference.name }}
-                <span v-if="row.reference.rl_number" class="block font-normal text-muted"
-                  >RL {{ row.reference.rl_number }}</span
+              <td :class="td" class="wide name">
+                <span class="font-semibold text-ink">{{ row.reference.name }}</span>
+                <span class="ml-2 text-xs text-muted"
+                  >{{ row.reference.code
+                  }}<template v-if="row.reference.rl_number">
+                    · RL {{ row.reference.rl_number }}</template
+                  ></span
                 >
               </td>
-              <td :class="[td, 'whitespace-normal']">
+              <td :class="td" class="wide name" data-company>
                 {{ row.company.name }}
-                <span v-if="!row.has_steps" class="block text-amber-800" data-no-steps
+                <span v-if="!row.has_steps" class="block text-xs text-amber-800" data-no-steps
                   >No step amounts: whole price due</span
                 >
               </td>
-              <template v-for="s in steps" :key="s.key">
+              <template v-if="step">
                 <td
+                  :class="[td, 'text-right font-bold text-primary-900']"
+                  data-label="Passports"
+                  data-cell="qty"
+                >
+                  {{ row.steps[step.key].qty }}
+                </td>
+                <td :class="[td, 'text-right']" data-label="Rate" data-cell="rate">
+                  {{ rate(row) }}
+                </td>
+              </template>
+              <template v-else>
+                <td
+                  v-for="s in steps"
+                  :key="s.key"
                   :class="[
                     td,
-                    'text-right',
-                    row.steps[s.key].qty
-                      ? 'bg-primary-50 text-base font-bold text-primary-900 print:bg-transparent'
-                      : 'text-muted',
+                    'text-center',
+                    row.steps[s.key].qty ? 'font-bold text-primary-900' : 'text-slate-400',
                   ]"
+                  :data-label="s.label"
                   :data-cell="`${s.key}-qty`"
                 >
                   {{ row.steps[s.key].qty }}
                 </td>
-                <td :class="[td, 'text-right']" :data-cell="`${s.key}-rate`">
-                  {{ rate(row, row.steps[s.key]) }}
-                </td>
-                <td :class="[td, 'text-right']" :data-cell="`${s.key}-total`">
-                  {{ money(row.steps[s.key].total) }}
-                </td>
-                <td :class="[td, 'text-right']" :data-cell="`${s.key}-paid`">
-                  {{ money(row.steps[s.key].paid) }}
-                </td>
-                <td
-                  :class="[td, 'text-right', row.steps[s.key].due > 0.004 ? 'text-red-700' : '']"
-                  :data-cell="`${s.key}-due`"
-                >
-                  {{ money(row.steps[s.key].due) }}
-                </td>
               </template>
-              <td :class="[td, 'text-right font-bold']" data-cell="due">
-                <span :class="row.due > 0.004 ? 'text-red-700' : 'text-green-800'">{{
-                  money(row.due)
-                }}</span>
-                <span v-if="row.waiting > 0.004" class="block font-normal text-amber-700"
-                  >{{ money(row.waiting) }} waiting approval</span
+              <td :class="[td, 'text-right']" data-label="Total" data-cell="total">
+                {{ amounts(row) ? money(amounts(row)!.total) : '—' }}
+              </td>
+              <td :class="[td, 'text-right text-green-800']" data-label="Paid" data-cell="paid">
+                {{ amounts(row) ? money(amounts(row)!.paid) : '—' }}
+              </td>
+              <td :class="[td, 'text-right']" data-label="Due" data-cell="due">
+                <span
+                  class="font-bold"
+                  :class="(amounts(row)?.due ?? 0) > 0.004 ? 'text-red-700' : 'text-green-800'"
+                  >{{ amounts(row) ? money(amounts(row)!.due) : '—' }}</span
                 >
-                <span v-if="row.ahead > 0.004" class="block font-normal text-sky-700"
-                  >{{ money(row.ahead) }} paid ahead</span
-                >
+                <template v-if="!step">
+                  <span v-if="row.waiting > 0.004" class="block text-xs text-amber-700"
+                    >{{ money(row.waiting) }} waiting approval</span
+                  >
+                  <span v-if="row.ahead > 0.004" class="block text-xs text-sky-700"
+                    >{{ money(row.ahead) }} paid ahead</span
+                  >
+                </template>
               </td>
             </tr>
           </tbody>
           <tfoot>
-            <tr class="bg-slate-100 font-bold" data-totals>
-              <th scope="row" colspan="3" :class="[th, 'text-left']">Total</th>
-              <template v-for="s in steps" :key="s.key">
-                <td :class="[td, 'text-right text-base text-primary-900']" data-total-qty>
+            <tr class="font-bold" data-totals>
+              <th scope="row" colspan="2" :class="[th, 'wide text-left']">Total</th>
+              <template v-if="step">
+                <td
+                  :class="[td, 'text-right text-primary-900']"
+                  data-label="Passports"
+                  data-total-qty
+                >
+                  {{ report.totals.steps[step.key].qty }}
+                </td>
+                <td :class="td" class="blank" />
+              </template>
+              <template v-else>
+                <td
+                  v-for="s in steps"
+                  :key="s.key"
+                  :class="[td, 'text-center text-primary-900']"
+                  :data-label="s.label"
+                  data-total-qty
+                >
                   {{ report.totals.steps[s.key].qty }}
                 </td>
-                <td :class="td" />
-                <td :class="[td, 'text-right']">{{ money(report.totals.steps[s.key].total) }}</td>
-                <td :class="[td, 'text-right']">{{ money(report.totals.steps[s.key].paid) }}</td>
-                <td :class="[td, 'text-right']">{{ money(report.totals.steps[s.key].due) }}</td>
               </template>
-              <td :class="[td, 'text-right text-red-700']" data-total-due>
-                {{ money(report.totals.due) }}
+              <td :class="[td, 'text-right']" data-label="Total" data-total-total>
+                {{ money(totals.total) }}
+              </td>
+              <td :class="[td, 'text-right text-green-800']" data-label="Paid" data-total-paid>
+                {{ money(totals.paid) }}
+              </td>
+              <td :class="[td, 'text-right text-red-700']" data-label="Due" data-total-due>
+                {{ money(totals.due) }}
               </td>
             </tr>
           </tfoot>
@@ -269,3 +339,111 @@ const STEP_HEAD: Record<string, string> = {
     </section>
   </div>
 </template>
+
+<style scoped>
+/* Separate borders: collapsed ones scroll away from pinned cells. */
+.step-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.step-table thead th {
+  background: var(--color-primary-900);
+  color: white;
+  print-color-adjust: exact;
+}
+.step-table tbody td {
+  border-bottom: 1px solid var(--color-stroke);
+}
+.step-table tbody tr:hover td {
+  background: var(--color-primary-50);
+}
+.step-table tfoot tr > * {
+  border-top: 2px solid var(--color-primary-900);
+  background: var(--color-slate-100);
+}
+
+/* The table view: headings and totals pinned, sized so both are on the screen. */
+@media screen and (min-width: 1024px) {
+  .step-scroll {
+    max-height: max(20rem, calc(100dvh - 18.25rem));
+    overflow: auto;
+    border: 1px solid var(--color-stroke);
+    border-radius: 0.5rem;
+  }
+  .step-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .step-table tfoot tr > * {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+  }
+}
+@media screen and (min-width: 1024px) and (max-width: 1279px) {
+  .step-table {
+    font-size: 0.75rem;
+  }
+  .step-table td,
+  .step-table th {
+    padding-inline: 0.375rem;
+  }
+  .step-table .name {
+    white-space: normal;
+  }
+}
+
+/* Phones and tablets: each row is a card, its figures with their names. */
+@media screen and (max-width: 1023px) {
+  .step-table,
+  .step-table tbody,
+  .step-table tfoot {
+    display: block;
+  }
+  .step-table thead,
+  .step-table .blank {
+    display: none;
+  }
+  .step-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-bottom: 0.75rem;
+    overflow: hidden;
+    border: 1px solid var(--color-slate-300);
+    border-radius: 0.75rem;
+  }
+  .step-table tr > * {
+    border-width: 0 !important;
+    padding: 0.375rem 0.75rem;
+    white-space: normal;
+  }
+  .step-table .wide {
+    grid-column: 1 / -1;
+  }
+  .step-table td[data-label] {
+    text-align: right;
+  }
+  .step-table td[data-label]::before {
+    content: attr(data-label);
+    float: left;
+    color: var(--color-slate-500);
+    font-weight: 400;
+  }
+}
+@media print {
+  .step-table {
+    font-size: 10px;
+  }
+  .step-table td,
+  .step-table th {
+    padding: 4px 5px;
+  }
+  .step-table .name {
+    white-space: normal;
+  }
+  .step-table tr {
+    break-inside: avoid;
+  }
+}
+</style>

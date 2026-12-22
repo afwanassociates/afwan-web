@@ -31,6 +31,9 @@ import type {
   PassportRates,
   PaymentReport,
   PaymentReportParams,
+  PaymentSummary,
+  MonthlyMoney,
+  ExpensesByType,
   RateSaveResult,
   PartyTransaction,
   PartyTransactionPayload,
@@ -535,8 +538,39 @@ export function downloadExpensesCsv(
 
 /** The payment report: every passport with its payment status and receipts (accounts head, super admin). */
 export async function fetchPaymentReport(params: PaymentReportParams): Promise<PaymentReport> {
-  const { data } = await api.get<PaymentReport>('/api/payment-report', { params })
+  const { data } = await api.get<PaymentReport>('/api/payment-report', {
+    // The API takes 1, not "true".
+    params: { ...params, brief: params.brief ? 1 : undefined },
+  })
   return data
+}
+
+/** Dashboard chart: money in and out for each of the last 12 months. */
+export async function fetchMonthlyMoney(): Promise<MonthlyMoney[]> {
+  const { data } = await api.get<{ data: MonthlyMoney[] }>('/api/finance/monthly')
+  return data.data
+}
+
+/** Dashboard chart: expenses by type in a date range (empty: all dates). */
+export async function fetchExpensesByType(range: {
+  from?: string
+  to?: string
+}): Promise<ExpensesByType> {
+  const { data } = await api.get<{ data: ExpensesByType }>('/api/finance/expenses', {
+    params: { from: range.from || undefined, to: range.to || undefined },
+  })
+  return data.data
+}
+
+/** Payment Report › Summary: received, paid and remaining by cash, bank and mobile banking. */
+export async function fetchPaymentSummary(range: {
+  from?: string
+  to?: string
+}): Promise<PaymentSummary> {
+  const { data } = await api.get<{ data: PaymentSummary }>('/api/payment-report/summary', {
+    params: { from: range.from || undefined, to: range.to || undefined },
+  })
+  return data.data
 }
 
 /** Company rates and reference rates (accounts head and super admin read them). */

@@ -10,6 +10,7 @@ import type { PermissionKey } from '@/lib/permissions'
 import { authGuard } from '@/router/guard'
 import { SITE_NAME, staffTitle } from '@/lib/pageTitle'
 import type { Role } from '@/types/auth'
+import { PASSPORT_TABS, PAYMENT_TABS } from '@/lib/reportTabs'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -120,13 +121,6 @@ const router = createRouter({
             permission: 'agents.approvals',
             title: staffTitle('Recruitment Agent Approvals'),
           },
-        },
-        {
-          // Passport counts per agent (no money): the operations head, the accounts head and data entry.
-          path: 'agents/report',
-          name: 'agent-report',
-          component: () => import('@/views/agents/AgentReportView.vue'),
-          meta: { permission: 'report.agents', title: staffTitle('Processing Agent Report') },
         },
         {
           // Does a passport moved to another agent still count for the old one: the accounts head.
@@ -274,23 +268,39 @@ const router = createRouter({
           },
         },
         {
-          path: 'companies',
-          name: 'companies',
-          component: () => import('@/views/CompaniesView.vue'),
-          meta: { permission: 'report.companies', title: staffTitle('Company report') },
+          // Passport Report (user, 2026-12-21): Company, Reference and Processing Agent reports
+          // as tabs. Each keeps its address and its permission.
+          path: '',
+          component: () => import('@/views/ReportTabsLayout.vue'),
+          props: { label: 'Passport report', tabs: PASSPORT_TABS },
+          children: [
+            {
+              path: 'companies',
+              name: 'companies',
+              component: () => import('@/views/CompaniesView.vue'),
+              meta: { permission: 'report.companies', title: staffTitle('Company report') },
+            },
+            {
+              // Reference-wise report: like the company report, without quota or balance.
+              path: 'references',
+              name: 'reference-report',
+              component: () => import('@/views/ReferenceReportView.vue'),
+              meta: { permission: 'report.references', title: staffTitle('Reference report') },
+            },
+            {
+              // Passport counts per agent (no money).
+              path: '/staff/agents/report',
+              name: 'agent-report',
+              component: () => import('@/views/agents/AgentReportView.vue'),
+              meta: { permission: 'report.agents', title: staffTitle('Processing Agent Report') },
+            },
+          ],
         },
         {
           path: 'companies/:id(\\d+)',
           name: 'company-report',
           component: () => import('@/views/CompanyView.vue'),
           meta: { permission: 'report.companies', title: staffTitle('Company') },
-        },
-        {
-          // Reference-wise report: like the company report, without quota or balance.
-          path: 'references',
-          name: 'reference-report',
-          component: () => import('@/views/ReferenceReportView.vue'),
-          meta: { permission: 'report.references', title: staffTitle('Reference report') },
         },
         {
           path: 'references/:id(\\d+)',
@@ -301,29 +311,57 @@ const router = createRouter({
       ],
     },
     {
-      // Payment report: every passport's payment status and receipts, by reference and
-      // company. The accounts head and the super admin only (not admins).
+      // Payment Report: one page with five tabs (user, 2026-12-19). Each tab keeps its own
+      // permission; the two agent tabs keep their addresses.
       path: '/payment-report',
-      name: 'payment-report',
-      component: () => import('@/views/accounts/PaymentReportView.vue'),
-      meta: {
-        requiresAuth: true,
-        layout: 'staff',
-        permission: 'report.payment',
-        title: staffTitle('Payment report'),
-      },
-    },
-    {
-      // Step payments by reference and company, like the agent sheet (user, 2026-12-10).
-      path: '/payment-report/steps',
-      name: 'payment-report-steps',
-      component: () => import('@/views/accounts/StepDuesView.vue'),
-      meta: {
-        requiresAuth: true,
-        layout: 'staff',
-        permission: 'report.payment',
-        title: staffTitle('Passport Step Payment Report'),
-      },
+      component: () => import('@/views/ReportTabsLayout.vue'),
+      props: { label: 'Payment report', tabs: PAYMENT_TABS, wide: ['payment-report-steps'] },
+      meta: { requiresAuth: true, layout: 'staff' },
+      children: [
+        {
+          // Received, paid and remaining by cash, bank and mobile banking in a date range.
+          path: '',
+          name: 'payment-report',
+          component: () => import('@/views/accounts/PaymentSummaryView.vue'),
+          meta: { permission: 'report.payment', title: staffTitle('Payment report') },
+        },
+        {
+          // Step payments by reference and company, like the agent sheet (user, 2026-12-10).
+          path: 'steps',
+          name: 'payment-report-steps',
+          component: () => import('@/views/accounts/StepDuesView.vue'),
+          meta: {
+            permission: 'report.payment',
+            title: staffTitle('Passport Step Payment Report'),
+          },
+        },
+        {
+          // Each reference's passports, payments and due, by company, with its receipts.
+          path: 'passports',
+          name: 'payment-report-passports',
+          component: () => import('@/views/accounts/PaymentReportView.vue'),
+          meta: { permission: 'report.payment', title: staffTitle('Payment report') },
+        },
+        {
+          // What the company paid each recruitment agent (part payments; no rate, no due).
+          path: '/accounts/agents',
+          name: 'accounts-agent-payments',
+          component: () => import('@/views/agents/AgentPaymentsView.vue'),
+          meta: {
+            permission: 'accounts.agent_payments',
+            title: staffTitle('Processing Agent Payments'),
+          },
+        },
+        {
+          path: '/accounts/malaysia-agent-payments',
+          name: 'accounts-malaysia-agent-payments',
+          component: () => import('@/views/malaysiaAgents/MalaysiaAgentPaymentsView.vue'),
+          meta: {
+            permission: 'accounts.malaysia_agent_payments',
+            title: staffTitle('Malaysia Agent Payments'),
+          },
+        },
+      ],
     },
     // Standard rates are on Party Rates now; keep old links working.
     { path: '/payment-report/rates', redirect: { name: 'accounts-party-rates' } },
@@ -349,21 +387,12 @@ const router = createRouter({
       ],
     },
     {
-      // Agent Payments (read-only): Settings → Permissions decides, so the admin and the super
-      // admin open it too, outside the accounts team's /accounts section.
+      // One agent's ledger (the list is a Payment Report tab, above). Read-only: Settings →
+      // Permissions decides, so the admin and the super admin open it too, outside the accounts
+      // team's /accounts section.
       path: '/accounts/agents',
       meta: { requiresAuth: true, layout: 'staff' },
       children: [
-        {
-          // What the company paid each recruitment agent (part payments; no rate, no due).
-          path: '',
-          name: 'accounts-agent-payments',
-          component: () => import('@/views/agents/AgentPaymentsView.vue'),
-          meta: {
-            permission: 'accounts.agent_payments',
-            title: staffTitle('Processing Agent Payments'),
-          },
-        },
         {
           path: ':id(\\d+)',
           name: 'accounts-agent-ledger',
@@ -376,20 +405,11 @@ const router = createRouter({
       ],
     },
     {
-      // Malaysia Agent Payments (read-only, user 2026-12-13): like Agent Payments, Settings →
+      // One Malaysia agent's ledger (the list is a Payment Report tab). Read-only: Settings →
       // Permissions decides, so the admin and the super admin open it too.
       path: '/accounts/malaysia-agent-payments',
       meta: { requiresAuth: true, layout: 'staff' },
       children: [
-        {
-          path: '',
-          name: 'accounts-malaysia-agent-payments',
-          component: () => import('@/views/malaysiaAgents/MalaysiaAgentPaymentsView.vue'),
-          meta: {
-            permission: 'accounts.malaysia_agent_payments',
-            title: staffTitle('Malaysia Agent Payments'),
-          },
-        },
         {
           path: ':id(\\d+)',
           name: 'accounts-malaysia-agent-ledger',

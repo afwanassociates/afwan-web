@@ -19,7 +19,8 @@ const counts = {
   unpaid: 0,
   returned: 0,
   returned_paid: 0,
-  returned_credit: 0,
+  // Never shown: an old receipt's equal split over returned passports.
+  returned_credit: 8379.31,
 }
 
 /** n receipts, newest first (as the API sends them): the newest two wait for approval. */
@@ -49,6 +50,7 @@ function report(list: PaymentReportPartyReceipt[]): PaymentReport {
         pending_amount: 0,
         price_total: 394000,
         due: 394000,
+        advance_held: 9000,
         no_price: 0,
         companies: [],
         receipts: list,
@@ -62,6 +64,8 @@ function report(list: PaymentReportPartyReceipt[]): PaymentReport {
       price_total: 394000,
       no_price: 0,
       due: 394000,
+      due_now: 100000,
+      advance_held: 11000,
     },
     filters: { reference: null, company: null },
     meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
@@ -83,7 +87,6 @@ async function mountView(list: PaymentReportPartyReceipt[]) {
       { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
       { path: '/receipts', name: 'accounts-cash-receipts', component: { template: '<div />' } },
       { path: '/rates', name: 'accounts-party-rates', component: { template: '<div />' } },
-      { path: '/steps', name: 'payment-report-steps', component: { template: '<div />' } },
       {
         path: '/print/:id',
         name: 'accounts-cash-receipt-print',
@@ -148,5 +151,15 @@ describe('PaymentReportView receipts', () => {
     await mountView([])
 
     expect(wrapper.get('[data-party-receipts]').text()).toContain('No receipt yet.')
+  })
+
+  it('leads the due box with what is due now, then the advance and the full price', async () => {
+    await mountView(receipts(1))
+    expect(wrapper.get('[data-summary-due-now]').text()).toBe('1,00,000.00')
+    expect(wrapper.get('[data-summary-advance]').text()).toBe('Advance held: 11,000.00')
+    expect(wrapper.get('[data-summary-due]').text()).toBe('Full price still to come: 3,94,000.00')
+    expect(wrapper.get('[data-reference-advance] dd').text()).toBe('9,000.00')
+    expect(wrapper.text()).not.toContain('8,379.31')
+    expect(wrapper.get('[data-summary]').text()).not.toMatch(/Total due|credit for returned/)
   })
 })

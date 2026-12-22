@@ -478,7 +478,7 @@ const sortButton =
         <div v-else :class="{ 'opacity-60 transition-opacity': isLoading }">
           <!-- Scrolls inside, so the column headers and the totals stay in view -->
           <div class="max-h-[70vh] overflow-auto" data-table-scroll>
-            <table class="w-full text-left text-sm" data-report-table>
+            <table class="pin-first-col w-full text-left text-sm" data-report-table>
               <caption class="sr-only">
                 Companies with passport counts. Column headers sort the table.
               </caption>

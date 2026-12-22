@@ -238,7 +238,7 @@ const cellLink =
       <section class="glass-card mt-6 p-4 sm:p-6" aria-label="Agents">
         <!-- Scrolls inside, so the column headers and the No agent row stay in view -->
         <div class="max-h-[70vh] overflow-auto" data-table-scroll>
-          <table class="w-full text-left text-sm" data-agent-table>
+          <table class="pin-first-col w-full text-left text-sm" data-agent-table>
             <thead
               class="sticky top-0 z-10 bg-white text-xs tracking-wider text-muted uppercase shadow-[inset_0_-1px_0_var(--color-stroke,#e2e8f0)]"
             >

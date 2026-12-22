@@ -26,7 +26,13 @@ export interface CompanyCounts {
 }
 
 /** The dashboard's counts (GET /reports/summary). */
-export type SummaryCounts = CompanyCounts
+export type SummaryCounts = CompanyCounts & {
+  /**
+   * Left over, as on the reports: not returned, no medical slip and no approved agent (the
+   * dashboard's not_started counts every passport not sent to medical). Older APIs omit it.
+   */
+  left_over?: number
+}
 
 /** One row of GET /reports/companies. */
 export interface CompanyReportRow extends CompanyCounts {

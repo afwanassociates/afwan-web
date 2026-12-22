@@ -1024,6 +1024,8 @@ export interface PaymentReportReference {
   no_price: number
   /** Money no passport owes yet (in paid_amount and pending_amount). */
   advance?: number
+  /** Received but not owed yet: for steps to do, or to refund. */
+  advance_held?: number
   companies: PaymentReportCompany[]
   /** The party's receipts, newest first, each with its whole amount. */
   receipts: PaymentReportPartyReceipt[]
@@ -1041,6 +1043,8 @@ export interface PaymentReportPartyReceipt {
 
 export interface PaymentReportParams {
   q?: string
+  /** The amounts only, without the passport and receipt lists (the dashboard chart). */
+  brief?: boolean
   reference_id?: number
   company_id?: number
   status?: PaymentReportStatus
@@ -1058,6 +1062,8 @@ export interface PaymentReport {
     price_total: number
     no_price: number
     due: number | null
+    /** Received but not owed yet (steps to do, returned passports, advances). */
+    advance_held?: number
     due_now?: number | null
   }
   filters: {
@@ -1287,6 +1293,25 @@ export interface StepDueRow {
   ahead: number
 }
 
+export interface PaymentSummaryRow {
+  opening: number
+  received: number
+  paid: number
+  /** Deposits and withdrawals between cash and bank or mobile banking: + in, − out. */
+  transfers: number
+  remaining: number
+}
+
+/** GET /payment-report/summary */
+export interface PaymentSummary {
+  from: string | null
+  to: string | null
+  cash: PaymentSummaryRow
+  bank: PaymentSummaryRow
+  mobile_banking: PaymentSummaryRow
+  total: PaymentSummaryRow
+}
+
 /** GET /payment-report/steps */
 export interface StepDues {
   steps: { key: StepKey; label: string }[]
@@ -1305,4 +1330,22 @@ export interface StepDuesParams {
   reference_id?: number
   company_id?: number
   country_code?: string
+}
+
+/** GET /api/finance/monthly: one month of the dashboard chart (approved, deposits left out). */
+export interface MonthlyMoney {
+  /** 'YYYY-MM' */
+  month: string
+  in: number
+  out: number
+  /** Cash, bank and mobile banking together at the month's end. */
+  balance: number
+}
+
+/** GET /api/finance/expenses: what was spent per expense type, biggest first. */
+export interface ExpensesByType {
+  from: string | null
+  to: string | null
+  amount: number
+  by_category: { category: string; label: string; count: number; amount: number }[]
 }

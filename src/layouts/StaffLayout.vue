@@ -18,6 +18,7 @@ import { settingsPagesFor } from '@/lib/settingsPages'
 import { isRecordStep, stepPendingCount } from '@/lib/workflow'
 import { useWorkflowStore } from '@/stores/workflow'
 import { pageHeading } from '@/composables/usePageHeading'
+import { PASSPORT_TABS, PAYMENT_TABS } from '@/lib/reportTabs'
 import { canOpenPage, type PermissionKey } from '@/lib/permissions'
 import ChangePasswordDialog from '@/components/staff/ChangePasswordDialog.vue'
 
@@ -38,6 +39,8 @@ interface NavItem {
   label: string
   /** Also highlighted on any page under this path (e.g. every settings page). */
   section?: string
+  /** More paths the item covers (the Payment Report's agent tabs and their ledgers). */
+  alsoSections?: string[]
   /** Count shown next to the label, with words for screen readers. */
   badge?: { count: number; label: string }
   /** Route params (e.g. the step of a step page: { step: 'visa' }). */
@@ -112,31 +115,23 @@ const navItems = computed(() => {
   // The Reports dropdown, right under Dashboard: the company-wise and reference-wise reports
   // (every role that sees reports) and the recruitment agent report (both heads and data entry).
   const reports: NavItem[] = []
-  // Payment Report first (the super admin, admin and accounts head by default).
-  if (can('report.payment'))
-    reports.push({ name: 'payment-report', label: 'Payment Report', section: '/payment-report' })
-  if (can('report.companies'))
-    reports.push({ name: 'companies', label: 'Company Report', section: '/reports/companies' })
-  if (can('report.references'))
+  // Payment Report first: one link to its first tab the user may open (ReportTabsLayout).
+  const paymentTab = PAYMENT_TABS.find((tab) => can(tab.permission))
+  if (paymentTab)
     reports.push({
-      name: 'reference-report',
-      label: 'Reference Report',
-      section: '/reports/references',
+      name: paymentTab.name,
+      label: 'Payment Report',
+      section: '/payment-report',
+      alsoSections: ['/accounts/agents', '/accounts/malaysia-agent-payments'],
     })
-  if (can('report.agents')) reports.push({ name: 'agent-report', label: 'Processing Agent Report' })
-  // What the company paid each recruitment agent (the accounts team by default).
-  if (can('accounts.agent_payments'))
+  // Passport Report: the Company, Reference and Processing Agent reports as tabs.
+  const passportTab = PASSPORT_TABS.find((tab) => can(tab.permission))
+  if (passportTab)
     reports.push({
-      name: 'accounts-agent-payments',
-      label: 'Processing Agent Payments',
-      section: '/accounts/agents',
-    })
-  // What the company paid each Malaysia agent (read-only, like Agent Payments).
-  if (can('accounts.malaysia_agent_payments'))
-    reports.push({
-      name: 'accounts-malaysia-agent-payments',
-      label: 'Malaysia Agent Payments',
-      section: '/accounts/malaysia-agent-payments',
+      name: passportTab.name,
+      label: 'Passport Report',
+      section: '/reports/companies',
+      alsoSections: ['/reports/references', '/staff/agents/report'],
     })
   if (reports.length > 0) items.push({ name: 'reports', label: 'Reports', children: reports })
   // All Passports is read-only, so accounts see it too (without the data-entry screens).
@@ -301,7 +296,10 @@ function isActive(item: NavItem): boolean {
       route.name === item.name &&
       Object.entries(item.params).every(([key, value]) => route.params[key] === value)
     )
-  if (item.section) return route.path === item.section || route.path.startsWith(`${item.section}/`)
+  if (item.section)
+    return [item.section, ...(item.alsoSections ?? [])].some(
+      (section) => route.path === section || route.path.startsWith(`${section}/`),
+    )
   return route.name === item.name
 }
 

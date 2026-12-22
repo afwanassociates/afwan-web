@@ -89,11 +89,7 @@ beforeEach(async () => {
   vi.mocked(fetchStepDues).mockResolvedValue(REPORT)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [
-      { path: '/', component: StepDuesView },
-      { path: '/report', name: 'payment-report', component: { template: '<div />' } },
-      { path: '/rates', name: 'accounts-party-rates', component: { template: '<div />' } },
-    ],
+    routes: [{ path: '/', component: StepDuesView }],
   })
   await router.push('/')
   wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
@@ -105,37 +101,88 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+const heads = () => wrapper.findAll('thead th').map((th) => th.text())
+const cells = (row: string) => wrapper.get(`[data-row="${row}"]`)
+const value = (row: string, key: string) => cells(row).get(`[data-cell="${key}"]`).text()
+
 describe('StepDuesView', () => {
-  it('lays out each reference and company like the agent sheet', async () => {
+  it('starts on all steps: passports per step, then total, paid and due', () => {
     expect(fetchStepDues).toHaveBeenCalledWith({ reference_id: undefined, company_id: undefined })
-    const heads = wrapper.findAll('thead tr:first-child th').map((th) => th.text())
-    expect(heads).toEqual([
-      'Agent ID',
-      'Agent name',
+    expect(wrapper.findAll('[data-step]').map((b) => b.text())).toEqual([
+      'All',
+      'Fit 7',
+      'Calling 5',
+      'Visa 0',
+      'Flight 0',
+    ])
+    expect(heads()).toEqual([
+      'Agent',
       'Company',
       'Fit',
       'Calling',
       'Visa',
       'Flight',
-      'Total due',
+      'Total',
+      'Paid',
+      'Due',
     ])
-
-    const row = wrapper.get('[data-row="7-1"]')
-    const value = (key: string) => row.get(`[data-cell="${key}"]`).text()
-    expect(value('medical-qty')).toBe('5')
-    expect(value('medical-rate')).toBe('1,00,000.00')
-    expect(value('medical-due')).toBe('0')
-    expect(value('calling-total')).toBe('7,50,000.00')
-    expect(value('calling-paid')).toBe('4,50,100.00')
-    expect(value('calling-due')).toBe('2,99,900.00')
-    expect(value('due')).toBe('2,99,900.00')
-    expect(wrapper.get('[data-total-due]').text()).toBe('8,79,900.00')
+    expect(cells('7-1').get('[data-company]').text()).toBe('LNN TRADE WIND HDN/BHD')
+    expect(value('7-1', 'medical-qty')).toBe('5')
+    expect(value('7-1', 'visa-qty')).toBe('0')
+    expect(value('7-1', 'total')).toBe('12,50,000')
+    expect(value('7-1', 'paid')).toBe('9,50,100')
+    expect(value('7-1', 'due')).toBe('2,99,900')
+    expect(wrapper.get('[data-total-total]').text()).toBe('18,50,000')
+    expect(wrapper.get('[data-total-paid]').text()).toBe('9,70,100')
+    expect(wrapper.get('[data-total-due]').text()).toBe('8,79,900')
   })
 
-  it('marks a reference without step amounts, and money waiting for approval', () => {
-    const row = wrapper.get('[data-row="5-1"]')
-    expect(row.get('[data-no-steps]').text()).toBe('No step amounts: whole price due')
-    expect(row.get('[data-cell="medical-rate"]').text()).toBe('—')
-    expect(row.get('[data-cell="due"]').text()).toContain('20,000.00 waiting approval')
+  it('shows one step with its rate and its own totals', async () => {
+    await wrapper.get('[data-step="calling"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-step="calling"]').attributes('aria-pressed')).toBe('true')
+    expect(heads()).toEqual(['Agent', 'Company', 'Passports', 'Rate', 'Total', 'Paid', 'Due'])
+    // Only who reached it.
+    expect(wrapper.findAll('[data-row]')).toHaveLength(1)
+    expect(['qty', 'rate', 'total', 'paid', 'due'].map((k) => value('7-1', k))).toEqual([
+      '5',
+      '1,50,000',
+      '7,50,000',
+      '4,50,100',
+      '2,99,900',
+    ])
+    expect(wrapper.get('[data-total-qty]').text()).toBe('5')
+    expect(wrapper.get('[data-total-due]').text()).toBe('2,99,900')
+
+    await wrapper.get('[data-step="visa"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-empty]').text()).toBe('No passport has reached Visa yet.')
+
+    await wrapper.get('[data-step="all"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-row]')).toHaveLength(2)
+  })
+
+  it('marks a reference without step amounts, and money waiting for approval', async () => {
+    expect(cells('5-1').get('[data-no-steps]').text()).toBe('No step amounts: whole price due')
+    expect(value('5-1', 'due')).toContain('20,000 waiting approval')
+
+    // Its money has no split by step.
+    await wrapper.get('[data-step="medical"]').trigger('click')
+    await flushPromises()
+    expect(value('5-1', 'qty')).toBe('2')
+    expect(['rate', 'total', 'paid', 'due'].map((k) => value('5-1', k))).toEqual([
+      '—',
+      '—',
+      '—',
+      '—',
+    ])
+  })
+
+  it('scrolls the rows in a box of their own, with the headings and totals in it to pin', () => {
+    const box = wrapper.get('[data-table-scroll]')
+    expect(box.attributes('tabindex')).toBe('0')
+    expect(box.find('thead').exists()).toBe(true)
+    expect(box.find('tfoot [data-total-due]').exists()).toBe(true)
   })
 })
