@@ -75,7 +75,13 @@ describe('CashTransferPrintView', () => {
     expect(page.get('[data-amount-words]').text()).toContain('Taka One Lakh Only')
     expect(page.get('[data-slip]').text()).toBe('DS-77')
     expect(page.get('[data-carrier]').text()).toBe('Karim · 01800000000')
-    expect(page.get('[data-signatures]').text()).toContain('Deposited by')
+    expect(page.findAll('[data-signatures] p').map((p) => p.text())).toEqual([
+      'Prepared by',
+      'Accounts',
+      'Head of Accounts',
+      'Managing Director',
+      'Deposited by',
+    ])
   })
 
   it('prints a withdrawal from a mobile wallet with its cheque', async () => {
@@ -105,10 +111,21 @@ describe('CashTransferPrintView', () => {
     expect(wrapper.get('[data-signatures]').text()).toContain('Withdrawn by')
   })
 
-  it('does not print one waiting for approval', async () => {
+  it('prints one waiting for approval, unmarked; not a returned one', async () => {
     await mountView(transfer({ status: 'pending', approved_by: null, approved_at: null }))
+    expect(wrapper.find('[data-blocked]').exists()).toBe(false)
+    expect(wrapper.find('[data-print-document]').exists()).toBe(true)
+    expect(wrapper.find('[data-print]').exists()).toBe(true)
+    // No pending mark or draft line on it (user, 2026-12-23).
+    expect(wrapper.find('[data-pending]').exists()).toBe(false)
+    expect(wrapper.find('[data-draft]').exists()).toBe(false)
 
-    expect(wrapper.get('[data-blocked]').text()).toContain('CT-2026-0010 is waiting for approval')
+    wrapper.unmount()
+    await mountView(transfer({ status: 'rejected', approved_by: null, approved_at: null }))
+    const blocked = wrapper.get('[data-blocked]').text()
+    expect(blocked).toContain('Only approved entries can be printed.')
+    expect(blocked).toContain('CT-2026-0010 was returned for correction')
     expect(wrapper.find('[data-print-document]').exists()).toBe(false)
+    expect(wrapper.find('[data-print]').exists()).toBe(false)
   })
 })

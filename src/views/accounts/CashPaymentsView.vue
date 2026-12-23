@@ -497,7 +497,7 @@ const menuItemClass =
                     <PrintLink
                       :to="{ name: 'accounts-cash-payment-print', params: { id: p.id } }"
                       :label="p.payment_no"
-                      :approved="p.status === 'approved' || p.status === 'cancelled'"
+                      :approved="p.status !== 'rejected'"
                     />
                   </td>
                   <td :class="[TABLE_TD, 'whitespace-nowrap']">{{ toDisplayDate(p.date) }}</td>

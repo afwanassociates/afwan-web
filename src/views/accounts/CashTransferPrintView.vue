@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PrintDocument from '@/components/accounts/PrintDocument.vue'
+import { voucherSignatures } from '@/lib/vouchers'
 import { fetchCashTransfer } from '@/api/accounts'
-import { company } from '@/data/company'
 import { errorMessage } from '@/lib/errors'
 import type { CashTransfer } from '@/types/accounts'
 
@@ -51,11 +51,7 @@ const doc = computed(() => {
     cancelledBy: t.cancelled_by ?? null,
     cancelledAt: t.cancelled_at ?? null,
     cancelReason: t.cancel_reason ?? null,
-    signatures: [
-      isDeposit.value ? 'Deposited by' : 'Withdrawn by',
-      'Prepared by',
-      `Authorized signature · ${company.name}`,
-    ],
+    signatures: voucherSignatures(isDeposit.value ? 'Deposited by' : 'Withdrawn by'),
   }
 })
 

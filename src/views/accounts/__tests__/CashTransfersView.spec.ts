@@ -62,8 +62,11 @@ afterEach(() => {
 })
 
 describe('CashTransfersView', () => {
-  it('prints an approved deposit or withdrawal in a new tab; others after approval', async () => {
-    vi.mocked(listCashTransfers).mockResolvedValue(page)
+  it('prints a deposit or withdrawal in a new tab, pending too; not a returned one', async () => {
+    vi.mocked(listCashTransfers).mockResolvedValue({
+      ...page,
+      data: [...page.data, row(12, 'rejected')],
+    } as unknown as CashTransferPage)
     const pinia = createPinia()
     setActivePinia(pinia)
     useAuthStore().user = makeUser({ role: 'accounts_head' })
@@ -93,8 +96,10 @@ describe('CashTransfersView', () => {
     const link = wrapper.get('[data-transfer="10"] [data-print]')
     expect(link.attributes('href')).toBe('/print/10')
     expect(link.attributes('target')).toBe('_blank')
-    expect(wrapper.find('[data-transfer="11"] [data-print]').exists()).toBe(false)
-    expect(wrapper.get('[data-transfer="11"] [data-print-locked]').text()).toBe(
+    // Waiting for approval prints too (user, 2026-12-23); returned does not.
+    expect(wrapper.get('[data-transfer="11"] [data-print]').attributes('href')).toBe('/print/11')
+    expect(wrapper.find('[data-transfer="12"] [data-print]').exists()).toBe(false)
+    expect(wrapper.get('[data-transfer="12"] [data-print-locked]').text()).toBe(
       'Print after approval',
     )
   })

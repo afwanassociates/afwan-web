@@ -11,8 +11,8 @@ import type { ApprovalStatus } from '@/types/accounts'
  * voucher), in a page of its own: the Print button (screen only), the letterhead with the
  * title, number and date, the amount in figures and in words, then the page's own details
  * (slots), who prepared and approved it, and the signature lines. While `doc` is null it shows
- * `error`, or that it is loading. Only an approved entry prints: one waiting for approval or
- * returned shows that instead (user, 2026-12-06).
+ * `error`, or that it is loading. An approved entry prints, and since 2026-12-23 one waiting for
+ * approval too, with no mark (user, 2026-12-23); a returned one shows that instead.
  */
 const props = defineProps<{
   /** What it is, for the loading text ("the receipt"). */
@@ -44,13 +44,16 @@ const props = defineProps<{
 /** The phone in the company details may still be a [placeholder]: left off the letterhead. */
 const phone = company.phone.startsWith('[') ? null : company.phone
 
-/** Only an approved entry prints (user, 2026-12-06): one waiting or returned is blocked. */
+/** Not approved (yet): waiting, or returned for correction. */
 const unapproved = computed(() => {
   const status = props.doc?.status
   if (!status || status === 'approved' || status === 'cancelled') return null
   return status === 'pending' ? 'is waiting for approval' : 'was returned for correction'
 })
-const blocked = computed(() => (props.preview ? null : unapproved.value))
+/** A pending entry prints too (user, 2026-12-23), unmarked; not on a preview page. */
+const pendingPrint = computed(() => !props.preview && props.doc?.status === 'pending')
+/** A returned entry does not print. */
+const blocked = computed(() => (props.preview || pendingPrint.value ? null : unapproved.value))
 
 /** "Prepared by A · Approved by B on 05-12-2026". */
 const people = computed(() => {
@@ -79,7 +82,7 @@ function print() {
     <div class="mx-auto mb-4 flex max-w-3xl justify-end gap-2 px-4 print:hidden">
       <slot name="actions" />
       <button
-        v-if="doc && !unapproved"
+        v-if="doc && (!unapproved || pendingPrint)"
         type="button"
         class="btn btn-primary text-sm"
         data-print
@@ -138,7 +141,7 @@ function print() {
       </template>
 
       <p
-        v-if="unapproved"
+        v-if="unapproved && !pendingPrint"
         class="mb-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-semibold text-amber-900 print:hidden"
         data-draft
       >
@@ -189,7 +192,7 @@ function print() {
 
       <!-- Signatures -->
       <div
-        class="mt-16 grid gap-10 text-center text-xs text-slate-600"
+        class="mt-16 grid gap-4 text-center text-xs text-slate-600 sm:gap-6"
         :style="{ gridTemplateColumns: `repeat(${doc.signatures.length}, minmax(0, 1fr))` }"
         data-signatures
       >

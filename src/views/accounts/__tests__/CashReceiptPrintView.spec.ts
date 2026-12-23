@@ -128,15 +128,30 @@ describe('CashReceiptPrintView', () => {
     expect(passports.text()).not.toContain('62,499.99')
 
     expect(page.get('[data-people]').text()).toContain('Approved by Accounts Head')
+    expect(page.findAll('[data-signatures] p').map((p) => p.text())).toEqual([
+      'Prepared by',
+      'Accounts',
+      'Head of Accounts',
+      'Managing Director',
+      'Received by (party)',
+    ])
     expect(wrapper.find('[data-not-final]').exists()).toBe(false)
   })
 
-  it('does not print a receipt until it is approved', async () => {
+  it('prints one waiting for approval, unmarked; not a returned one', async () => {
     await mountView(receipt({ status: 'pending', approved_by: null, approved_at: null }))
+    expect(wrapper.find('[data-blocked]').exists()).toBe(false)
+    expect(wrapper.find('[data-print-document]').exists()).toBe(true)
+    expect(wrapper.find('[data-print]').exists()).toBe(true)
+    // No pending mark or draft line on it (user, 2026-12-23).
+    expect(wrapper.find('[data-pending]').exists()).toBe(false)
+    expect(wrapper.find('[data-draft]').exists()).toBe(false)
 
+    wrapper.unmount()
+    await mountView(receipt({ status: 'rejected', approved_by: null, approved_at: null }))
     const blocked = wrapper.get('[data-blocked]').text()
     expect(blocked).toContain('Only approved entries can be printed.')
-    expect(blocked).toContain('CR-2026-0049 is waiting for approval')
+    expect(blocked).toContain('CR-2026-0049 was returned for correction')
     expect(wrapper.find('[data-print-document]').exists()).toBe(false)
     expect(wrapper.find('[data-print]').exists()).toBe(false)
   })

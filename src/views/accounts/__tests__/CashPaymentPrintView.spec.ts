@@ -85,7 +85,13 @@ describe('CashPaymentPrintView', () => {
     expect(page.get('[data-for]').text()).toBe('Expense · Stationery & printing')
     expect(page.get('[data-purpose]').text()).toBe('Printer paper')
     expect(page.get('[data-bill-no]').text()).toBe('B-1201')
-    expect(page.get('[data-signatures]').text()).toContain('Received by (payee)')
+    expect(page.findAll('[data-signatures] p').map((p) => p.text())).toEqual([
+      'Prepared by',
+      'Accounts',
+      'Head of Accounts',
+      'Managing Director',
+      'Received by (payee)',
+    ])
     expect(page.get('[data-people]').text()).toContain('Approved by Accounts Head on 05-12-2026')
     expect(wrapper.find('[data-not-final]').exists()).toBe(false)
   })
@@ -137,12 +143,20 @@ describe('CashPaymentPrintView', () => {
     expect(wrapper.text()).toContain('Recruitment Agent · RL-5002')
   })
 
-  it('does not print a payment until it is approved', async () => {
+  it('prints one waiting for approval, unmarked; not a returned one', async () => {
     await mountView(payment({ status: 'pending', approved_by: null, approved_at: null }))
+    expect(wrapper.find('[data-blocked]').exists()).toBe(false)
+    expect(wrapper.find('[data-print-document]').exists()).toBe(true)
+    expect(wrapper.find('[data-print]').exists()).toBe(true)
+    // No pending mark or draft line on it (user, 2026-12-23).
+    expect(wrapper.find('[data-pending]').exists()).toBe(false)
+    expect(wrapper.find('[data-draft]').exists()).toBe(false)
 
+    wrapper.unmount()
+    await mountView(payment({ status: 'rejected', approved_by: null, approved_at: null }))
     const blocked = wrapper.get('[data-blocked]').text()
     expect(blocked).toContain('Only approved entries can be printed.')
-    expect(blocked).toContain('CP-2026-0079 is waiting for approval')
+    expect(blocked).toContain('CP-2026-0079 was returned for correction')
     expect(wrapper.find('[data-print-document]').exists()).toBe(false)
     expect(wrapper.find('[data-print]').exists()).toBe(false)
   })

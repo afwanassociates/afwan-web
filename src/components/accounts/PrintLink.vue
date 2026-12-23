@@ -2,8 +2,8 @@
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 
 /**
- * A small "Print" button with a printer icon, opening an entry's print view in a new tab. Only
- * an approved entry prints (user, 2026-12-06): until then a muted "Print after approval".
+ * A small "Print" button with a printer icon, opening an entry's print view in a new tab. A
+ * returned entry does not print (pending ones do since 2026-12-23): a muted "Print after approval".
  */
 withDefaults(
   defineProps<{

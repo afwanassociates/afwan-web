@@ -127,7 +127,7 @@ afterEach(() => {
 })
 
 describe('CashReceiptsView', () => {
-  it('has a Print link under each approved receipt number, opening it in a new tab', async () => {
+  it('has a Print link under each receipt number, opening it in a new tab', async () => {
     await mountView()
 
     const link = wrapper.get('[data-receipt="49"] [data-print]')
@@ -135,10 +135,10 @@ describe('CashReceiptsView', () => {
     expect(link.attributes('href')).toBe('/print/49')
     expect(link.attributes('target')).toBe('_blank')
 
-    // Not approved yet: no print.
+    // Waiting for approval prints too (user, 2026-12-23).
     const waiting = wrapper.get('[data-receipt="50"]')
-    expect(waiting.find('[data-print]').exists()).toBe(false)
-    expect(waiting.get('[data-print-locked]').text()).toBe('Print after approval')
+    expect(waiting.get('[data-print]').attributes('href')).toBe('/print/50')
+    expect(waiting.find('[data-print-locked]').exists()).toBe(false)
   })
 
   it('keeps approve, return, edit and delete under the row\'s "⋯" menu', async () => {

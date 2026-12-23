@@ -409,11 +409,11 @@ const menuItemClass =
                 <tr v-for="t in list.data" :key="t.id" class="align-top" :data-transfer="t.id">
                   <td :class="[TABLE_TD, 'whitespace-nowrap']">
                     <span class="font-mono text-xs">{{ t.transfer_no }}</span>
-                    <!-- The voucher, in a new tab (approved only) -->
+                    <!-- The voucher, in a new tab (not when returned) -->
                     <PrintLink
                       :to="{ name: 'accounts-cash-transfer-print', params: { id: t.id } }"
                       :label="t.transfer_no"
-                      :approved="t.status === 'approved' || t.status === 'cancelled'"
+                      :approved="t.status !== 'rejected'"
                     />
                   </td>
                   <td :class="[TABLE_TD, 'whitespace-nowrap']">{{ toDisplayDate(t.date) }}</td>
