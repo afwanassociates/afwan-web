@@ -33,12 +33,24 @@ async function open(role: Role = 'accounts_head', path = '/') {
         path: '/',
         component: ReportTabsLayout,
         props: { label: 'Payment report', tabs: PAYMENT_TABS },
-        children: PAYMENT_TABS.map((tab, i) => ({
-          path: i ? tab.name : '',
-          name: tab.name,
-          component: i ? { template: '<div />' } : PaymentSummaryView,
-        })),
+        children: [
+          ...PAYMENT_TABS.map((tab, i) => ({
+            path: i ? tab.name : '',
+            name: tab.name,
+            component: i ? { template: '<div />' } : PaymentSummaryView,
+          })),
+          {
+            path: 'receipt-payment',
+            name: 'payment-report-receipt-payment',
+            component: { template: '<div />' },
+          },
+        ],
       },
+      ...['accounts-cash-book', 'accounts-cash-receipts', 'accounts-cash-payments'].map((name) => ({
+        path: `/${name}`,
+        name,
+        component: { template: '<div />' },
+      })),
     ],
   })
   await router.push(path)
@@ -56,6 +68,52 @@ afterEach(() => {
 const tabs = () => wrapper.findAll('[data-report-tab]').map((t) => t.text())
 
 describe('Payment Report summary', () => {
+  it('opens the entries behind each box, for the same period', async () => {
+    await open('accounts_head', '/?from=2026-11-01&to=2026-11-30')
+    const href = (box: string) =>
+      wrapper.get(`[data-box="${box}"] [data-box-link]`).attributes('href')
+    expect(wrapper.findAll('[data-box-link]')).toHaveLength(12)
+    expect(href('cash-received')).toBe(
+      '/accounts-cash-receipts?status=approved&from=2026-11-01&to=2026-11-30&payment_method=cash',
+    )
+    expect(href('total-received')).toBe(
+      '/accounts-cash-receipts?status=approved&from=2026-11-01&to=2026-11-30',
+    )
+    expect(href('bank-paid')).toBe(
+      '/accounts-cash-payments?status=approved&from=2026-11-01&to=2026-11-30&payment_method=bank',
+    )
+    expect(href('total-paid')).toBe(
+      '/accounts-cash-payments?status=approved&from=2026-11-01&to=2026-11-30',
+    )
+    expect(href('cash-remaining')).toBe('/accounts-cash-book?from=2026-11-01&to=2026-11-30')
+    expect(href('mobile_banking-remaining')).toBe(
+      '/accounts-cash-book?book=mobile_banking&from=2026-11-01&to=2026-11-30',
+    )
+    expect(href('total-remaining')).toBe(
+      '/accounts-cash-book?book=all&from=2026-11-01&to=2026-11-30',
+    )
+    // The link is hidden in print.
+    expect(
+      wrapper.get('[data-box="cash-received"] [data-box-link]').element.closest('dd')!.className,
+    ).toContain('print:hidden')
+  })
+
+  it('all dates: the lists open unfiltered by date, the cash book with all dates', async () => {
+    await open('accounts_head')
+    expect(wrapper.get('[data-box="cash-paid"] [data-box-link]').attributes('href')).toBe(
+      '/accounts-cash-payments?status=approved&payment_method=cash',
+    )
+    expect(wrapper.get('[data-box="bank-remaining"] [data-box-link]').attributes('href')).toBe(
+      '/accounts-cash-book?book=bank&all=1',
+    )
+  })
+
+  it('keeps the boxes plain for someone who cannot open Cash Management', async () => {
+    await open('admin')
+    expect(wrapper.findAll('[data-box]')).toHaveLength(12)
+    expect(wrapper.find('[data-box-link]').exists()).toBe(false)
+  })
+
   it('shows the boxes of the sheet with mobile banking apart, without its heading and signatures', async () => {
     await open()
     expect(wrapper.findAll('[data-box]').map((b) => b.get('dt').text())).toEqual([
@@ -166,7 +224,13 @@ describe('Payment Report tabs', () => {
       'Processing Agent Payment',
       'Malaysia Agent Payment',
     ])
-    expect(wrapper.get('[aria-current="page"]').text()).toBe('Summary')
+    expect(wrapper.get('[data-report-tab][aria-current="page"]').text()).toBe('Summary')
+    // Summary has two pages; this is the first.
+    expect(wrapper.findAll('[data-summary-tab]').map((t) => t.text())).toEqual([
+      'Financial Summary',
+      'Receipts & Payments Account',
+    ])
+    expect(wrapper.get('[data-summary-tab][aria-current="page"]').text()).toBe('Financial Summary')
   })
 
   it('shows accounts staff only the agent tabs', async () => {

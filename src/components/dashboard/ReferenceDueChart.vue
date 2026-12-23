@@ -9,10 +9,10 @@ import { errorMessage } from '@/lib/errors'
 import type { PaymentReport } from '@/types/accounts'
 
 /**
- * Chart 4 (user, 2026-12-21): the 10 references owing the most now (steps done), with the money
+ * Chart 4 (user, 2026-12-21; 15 since 2026-12-22): the 15 references owing the most now (steps done), with the money
  * each holds in advance. The Reference Payment Report's figures, without its passport lists.
  */
-const TOP = 10
+const TOP = 15
 // Every reference on one page (the report's most). Past 300 references only the first 300 count.
 const ALL_REFERENCES = 300
 
@@ -48,7 +48,7 @@ const max = computed(() => Math.max(0, ...rows.value.flatMap((r) => [r.due, r.ad
 <template>
   <ChartCard
     heading-id="chart-dues-heading"
-    title="Top 10 references by due now"
+    title="Top 15 references by due now"
     subtitle="Due for steps done, and money held in advance. Click a name for its payment report."
     data-chart="dues"
   >

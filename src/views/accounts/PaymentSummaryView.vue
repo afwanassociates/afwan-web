@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, useId, watch } from 'vue'
-import { useRoute, useRouter, type LocationQuery } from 'vue-router'
+import {
+  RouterLink,
+  useRoute,
+  useRouter,
+  type LocationQuery,
+  type RouteLocationRaw,
+} from 'vue-router'
 import { fetchPaymentSummary } from '@/api/accounts'
+import SummarySubTabs from '@/components/accounts/SummarySubTabs.vue'
 import { usePageHeading } from '@/composables/usePageHeading'
 import { formatMoney } from '@/lib/accounts'
 import { addDays, businessToday, datePresetRange, toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
+import { can } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/auth'
 import type { PaymentSummary } from '@/types/accounts'
 
@@ -152,6 +160,38 @@ const BOXES: {
   { label: 'Remaining total balance', account: 'total', field: 'remaining', tone: GREEN },
 ]
 
+/**
+ * Each box opens the entries behind it, for the same period (user, 2026-12-23): received →
+ * approved cash receipts, paid → approved cash payments (by that method; all for the totals),
+ * remaining → that place's cash book (the All book for the total). Only for those who may open
+ * Cash Management; for anyone else the boxes stay plain.
+ */
+const canOpenEntries = computed(() => can('accounts.cash'))
+function boxLink(box: {
+  account: Account
+  field: 'received' | 'paid' | 'remaining'
+}): RouteLocationRaw {
+  const { from, to } = range.value
+  const dates: LocationQuery = {}
+  if (from) dates.from = from
+  if (to) dates.to = to
+  if (box.field === 'remaining') {
+    const book = box.account === 'total' ? 'all' : box.account === 'cash' ? undefined : box.account
+    return {
+      name: 'accounts-cash-book',
+      query: { ...(book ? { book } : {}), ...(from || to ? dates : { all: '1' }) },
+    }
+  }
+  return {
+    name: box.field === 'received' ? 'accounts-cash-receipts' : 'accounts-cash-payments',
+    query: {
+      status: 'approved',
+      ...dates,
+      ...(box.account === 'total' ? {} : { payment_method: box.account }),
+    },
+  }
+}
+
 const money = (value: number) => `${value < 0 ? '−' : ''}৳ ${formatMoney(Math.abs(value))}`
 
 function print() {
@@ -164,6 +204,7 @@ const inputClass =
 <template>
   <div class="mx-auto max-w-7xl">
     <h1 class="sr-only">{{ HEADING.title }}</h1>
+    <SummarySubTabs />
 
     <div
       class="glass-card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 print:hidden"
@@ -252,8 +293,14 @@ const inputClass =
         <div
           v-for="(box, index) in BOXES"
           :key="box.label"
-          class="min-w-0 rounded-r-lg border border-l-[6px] border-slate-200 px-4 py-4 shadow-sm print:shadow-none print:px-2 print:py-3 print:break-inside-avoid print:[print-color-adjust:exact]"
-          :class="[box.tone, box.account === 'total' ? TOTAL_FILL[box.field] : 'bg-white']"
+          class="relative min-w-0 rounded-r-lg border border-l-[6px] border-slate-200 px-4 py-4 shadow-sm print:shadow-none print:px-2 print:py-3 print:break-inside-avoid print:[print-color-adjust:exact]"
+          :class="[
+            box.tone,
+            box.account === 'total' ? TOTAL_FILL[box.field] : 'bg-white',
+            canOpenEntries
+              ? 'transition-shadow focus-within:ring-2 focus-within:ring-primary-600 hover:shadow-md'
+              : '',
+          ]"
           :data-box="`${box.account}-${box.field}`"
         >
           <dt class="text-xs font-bold tracking-wide uppercase lg:min-h-8">
@@ -278,6 +325,15 @@ const inputClass =
               Deposits / withdrawals {{ money(summary[box.account].transfers) }}
             </dd>
           </template>
+          <dd v-if="canOpenEntries" class="mt-2 text-right print:hidden">
+            <RouterLink
+              :to="boxLink(box)"
+              class="text-xs font-semibold text-primary-800 after:absolute after:inset-0 after:content-[''] hover:underline focus:outline-none"
+              data-box-link
+              >View<span class="sr-only"> {{ box.label.toLowerCase() }} entries</span>
+              <span aria-hidden="true">→</span></RouterLink
+            >
+          </dd>
         </div>
       </dl>
 

@@ -376,7 +376,7 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
 
     <aside
       id="staff-sidebar"
-      class="sidebar-warm fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-primary-900 text-primary-100 transition-transform duration-200 motion-reduce:transition-none lg:translate-x-0"
+      class="sidebar-warm fixed inset-y-0 print:hidden left-0 z-40 flex w-64 flex-col bg-primary-900 text-primary-100 transition-transform duration-200 motion-reduce:transition-none lg:translate-x-0"
       :class="menuOpen ? 'translate-x-0' : '-translate-x-full max-lg:invisible'"
       data-surface="dark"
     >
@@ -468,9 +468,9 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
       </nav>
     </aside>
 
-    <div class="flex min-h-screen flex-col lg:pl-64">
+    <div class="flex min-h-screen flex-col lg:pl-64 print:min-h-0 print:pl-0">
       <header
-        class="sticky top-0 z-20 flex h-16 items-center gap-3 bg-white/85 px-4 shadow-[0_6px_24px_-12px_rgb(21_42_80/0.35)] backdrop-blur-lg sm:px-6 lg:px-8"
+        class="sticky top-0 z-20 flex h-16 items-center print:hidden gap-3 bg-white/85 px-4 shadow-[0_6px_24px_-12px_rgb(21_42_80/0.35)] backdrop-blur-lg sm:px-6 lg:px-8"
       >
         <button
           type="button"
@@ -583,7 +583,7 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
         </button>
       </header>
 
-      <main id="main-content" tabindex="-1" class="flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">
+      <main id="main-content" tabindex="-1" class="flex-1 p-4 focus:outline-none sm:p-6 lg:p-8 print:p-0">
         <slot />
       </main>
       <AppToast />

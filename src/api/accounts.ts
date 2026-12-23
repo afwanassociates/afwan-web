@@ -33,6 +33,7 @@ import type {
   PaymentReportParams,
   PaymentSummary,
   MonthlyMoney,
+  ReceiptPaymentAccount,
   ExpensesByType,
   RateSaveResult,
   PartyTransaction,
@@ -559,6 +560,18 @@ export async function fetchExpensesByType(range: {
   const { data } = await api.get<{ data: ExpensesByType }>('/api/finance/expenses', {
     params: { from: range.from || undefined, to: range.to || undefined },
   })
+  return data.data
+}
+
+/** Payment Report › Summary › Receipt & Payment Account, for a date range (empty: all dates). */
+export async function fetchReceiptPaymentAccount(range: {
+  from?: string
+  to?: string
+}): Promise<ReceiptPaymentAccount> {
+  const { data } = await api.get<{ data: ReceiptPaymentAccount }>(
+    '/api/payment-report/receipt-payment',
+    { params: { from: range.from || undefined, to: range.to || undefined } },
+  )
   return data.data
 }
 

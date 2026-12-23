@@ -5,11 +5,19 @@ export interface ReportTab {
   name: string
   label: string
   permission: PermissionKey
+  /** Other pages that belong to this tab (it shows as current on them too). */
+  pages?: string[]
 }
 
 /** The Payment Report's tabs in order (user, 2026-12-19); each shows only with its permission. */
 export const PAYMENT_TABS: ReportTab[] = [
-  { name: 'payment-report', label: 'Summary', permission: 'report.payment' },
+  {
+    name: 'payment-report',
+    label: 'Summary',
+    permission: 'report.payment',
+    // Its second page, the Receipts & Payments Account (user, 2026-12-22).
+    pages: ['payment-report-receipt-payment'],
+  },
   { name: 'payment-report-steps', label: 'Passport Step Payment', permission: 'report.payment' },
   {
     name: 'payment-report-passports',

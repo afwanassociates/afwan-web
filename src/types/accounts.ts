@@ -1349,3 +1349,43 @@ export interface ExpensesByType {
   amount: number
   by_category: { category: string; label: string; count: number; amount: number }[]
 }
+
+/** One line of the Receipt & Payment Account's notes: a receipt or a payment. */
+export interface ReceiptPaymentEntry {
+  id: number
+  date: string
+  number: string
+  particulars: string
+  via: string
+  amount: number
+}
+
+/** Cash, bank and mobile banking, and their total. */
+export interface MoneyPlaces {
+  cash: number
+  bank: number
+  mobile_banking: number
+  total: number
+}
+
+/**
+ * GET /api/payment-report/receipt-payment: the Receipt & Payment Account (the accounts team's
+ * monthly sheet): opening, receipts (note 1), payments by head (notes 2 on), closing.
+ */
+export interface ReceiptPaymentAccount {
+  from: string | null
+  to: string | null
+  opening: MoneyPlaces
+  receipts: { note: number; amount: number; entries: ReceiptPaymentEntry[] }
+  payments: {
+    amount: number
+    heads: {
+      note: number
+      key: string
+      label: string
+      amount: number
+      entries: ReceiptPaymentEntry[]
+    }[]
+  }
+  closing: MoneyPlaces
+}

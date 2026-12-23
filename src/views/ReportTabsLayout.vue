@@ -19,6 +19,12 @@ const props = defineProps<{
 
 const route = useRoute()
 const shown = computed(() => props.tabs.filter((tab) => can(tab.permission)))
+/** The tab of the page shown: its own, or the one it belongs under. */
+const current = computed(
+  () =>
+    props.tabs.find((tab) => tab.name === route.name || tab.pages?.includes(String(route.name)))
+      ?.name,
+)
 const isWide = computed(() => props.wide?.includes(String(route.name)) ?? false)
 </script>
 
@@ -38,11 +44,11 @@ const isWide = computed(() => props.wide?.includes(String(route.name)) ?? false)
           :to="{ name: tab.name }"
           class="shrink-0 rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap"
           :class="
-            route.name === tab.name
+            current === tab.name
               ? 'bg-primary-900 text-white'
               : 'bg-white text-primary-800 ring-1 ring-slate-300 hover:bg-primary-50'
           "
-          :aria-current="route.name === tab.name ? 'page' : undefined"
+          :aria-current="current === tab.name ? 'page' : undefined"
           :data-report-tab="tab.name"
         >
           {{ tab.label }}

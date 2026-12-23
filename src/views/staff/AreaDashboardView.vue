@@ -67,7 +67,7 @@ loadSummary()
   <!-- The dashboard charts (user, 2026-12-21): money first, then the passports. -->
   <!--
     Rows (user, 2026-12-21): Where the money went and Where the money is now side by side, then
-    Top 10 references and Expenses by type side by side, then Money in vs out across. A chart
+    Top 15 references and Expenses by type side by side, then Money in vs out across. A chart
     alone in its row (the other one not allowed) takes the whole row. One column on smaller screens.
   -->
   <div v-if="showFinance || showDues" class="mb-10 space-y-6" data-charts>

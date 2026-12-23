@@ -225,6 +225,25 @@ describe('AreaDashboardView', () => {
     expect(rows[0]!.get('a').attributes('href')).toBe('/payment-report/passports?reference_id=4')
   })
 
+  it('lists the 15 references owing the most, then says how many more there are', async () => {
+    vi.mocked(fetchPaymentReport).mockResolvedValueOnce({
+      data: Array.from({ length: 17 }, (_, i) => ({
+        reference: { id: i + 1, code: null, name: `Reference ${i + 1}` },
+        due_now: (i + 1) * 1000,
+        advance_held: 0,
+      })),
+      summary: { due_now: 153000, advance_held: 0 },
+    } as never)
+    await mountDashboard('accounts_head')
+
+    expect(wrapper.get('[data-chart="dues"] h3').text()).toBe('Top 15 references by due now')
+    const rows = wrapper.findAll('[data-due-row]')
+    expect(rows).toHaveLength(15)
+    expect(rows[0]!.get('a').text()).toBe('1. Reference 17')
+    expect(rows[14]!.get('a').text()).toBe('15. Reference 3')
+    expect(wrapper.get('[data-chart="dues"]').text()).toContain('2 more references owe money')
+  })
+
   it.each([
     ['accounts', ['flow', 'places', 'expenses', 'monthly', 'pipeline'], 1],
     ['data_entry', ['pipeline'], 0],

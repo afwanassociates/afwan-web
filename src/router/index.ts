@@ -326,6 +326,17 @@ const router = createRouter({
           meta: { permission: 'report.payment', title: staffTitle('Payment report') },
         },
         {
+          // Summary's second page: the monthly Receipts & Payments Account sheet with its
+          // notes (user, 2026-12-22).
+          path: 'receipt-payment',
+          name: 'payment-report-receipt-payment',
+          component: () => import('@/views/accounts/ReceiptPaymentView.vue'),
+          meta: {
+            permission: 'report.payment',
+            title: staffTitle('Receipts & Payments Account'),
+          },
+        },
+        {
           // Step payments by reference and company, like the agent sheet (user, 2026-12-10).
           path: 'steps',
           name: 'payment-report-steps',
