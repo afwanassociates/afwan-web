@@ -329,6 +329,14 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
                   {{ line.particulars }}
                 </RouterLink>
                 <span v-else class="font-medium">{{ line.particulars }}</span>
+                <!-- A cash payment deposited to their bank or sent by mobile banking (user,
+                     2026-12-24); the All book shows it under Via instead. -->
+                <span
+                  v-if="line.handover && !isAll"
+                  class="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-amber-900 ring-1 ring-amber-200"
+                  data-handover
+                  >{{ line.handover }}</span
+                >
                 <span v-if="line.detail" class="block text-xs text-muted">{{ line.detail }}</span>
                 <!-- Its own line (user, 2026-12-24): a bank entry's account ("Bank A/C: …"), or where a
                      cash payment went ("Deposited to: …", "Sent by bKash: …"). -->

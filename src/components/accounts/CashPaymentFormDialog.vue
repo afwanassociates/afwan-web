@@ -199,7 +199,23 @@ const DEPOSIT_FIELDS = [
     model: depositSlipNo,
   },
 ]
-/* Cash handed over: who took the cash (user, 2026-12-15). */
+/*
+ * Cash in hand: who took the cash (user, 2026-12-15): who received it, or who deposited it into
+ * their bank or sent it by mobile banking (user, 2026-12-24). The same three fields each time.
+ */
+const PERSON: Record<CashHandover, { title: string; hint: string | null; error: string }> = {
+  handed: { title: 'Received by', hint: null, error: 'Enter the name of who received the cash.' },
+  bank_deposit: {
+    title: 'Deposited by',
+    hint: 'Who took the cash to the bank.',
+    error: 'Enter the name of who deposited the cash.',
+  },
+  mobile_send: {
+    title: 'Sent by',
+    hint: 'Who sent the money by mobile banking.',
+    error: 'Enter the name of who sent the money.',
+  },
+}
 const receivedByName = ref('')
 const receivedByMobile = ref('')
 const receivedByNid = ref('')
@@ -369,9 +385,8 @@ async function save() {
     else if (!/^[0-9A-Za-z-]+$/.test(accountNo))
       e.bank_account_number = 'Use only digits, letters and dashes.'
   }
-  if (method.value === 'cash' && cashHandover.value === 'handed') {
-    if (!squish(receivedByName.value))
-      e.received_by_name = 'Enter the name of who received the cash.'
+  if (method.value === 'cash') {
+    if (!squish(receivedByName.value)) e.received_by_name = PERSON[cashHandover.value].error
     const phone = normalizeWalletNumber(receivedByMobile.value)
     if (phone && !WALLET_NUMBER_PATTERN.test(phone))
       e.received_by_mobile = 'Enter an 11-digit mobile number (01XXXXXXXXX).'
@@ -395,7 +410,6 @@ async function save() {
   const isBank = method.value === 'bank'
   const isMobile = method.value === 'mobile_banking'
   const isCash = method.value === 'cash'
-  const isHanded = isCash && cashHandover.value === 'handed'
   const withBank = isBank || isDeposit
   const withWallet = isMobile || isSend
   const payload = {
@@ -421,9 +435,9 @@ async function save() {
     mobile_provider: withWallet ? mobile.mobile_provider : null,
     mobile_number: withWallet ? mobile.mobile_number : null,
     mobile_trx_id: isSend ? squish(mobileTrxId.value) || null : null,
-    received_by_name: isHanded ? squish(receivedByName.value) : null,
-    received_by_mobile: isHanded ? normalizeWalletNumber(receivedByMobile.value) || null : null,
-    received_by_nid_passport: isHanded ? squish(receivedByNid.value) || null : null,
+    received_by_name: isCash ? squish(receivedByName.value) : null,
+    received_by_mobile: isCash ? normalizeWalletNumber(receivedByMobile.value) || null : null,
+    received_by_nid_passport: isCash ? squish(receivedByNid.value) || null : null,
     note: squish(note.value) || null,
     refund_passports: showRefunds.value
       ? Object.entries(refundPicks.value).map(([pid, value]) => ({
@@ -917,12 +931,13 @@ const segment = (active: boolean) =>
         </div>
       </div>
 
-      <fieldset
-        v-if="method === 'cash' && cashHandover === 'handed'"
-        class="space-y-3"
-        data-received-by
-      >
-        <legend class="text-sm font-semibold text-slate-800">Received by</legend>
+      <fieldset v-if="method === 'cash'" class="space-y-3" data-received-by>
+        <legend class="text-sm font-semibold text-slate-800">
+          {{ PERSON[cashHandover].title }}
+        </legend>
+        <p v-if="PERSON[cashHandover].hint" class="-mt-2 text-xs text-muted" data-person-hint>
+          {{ PERSON[cashHandover].hint }}
+        </p>
         <div class="grid gap-3 sm:grid-cols-3">
           <div data-field="received_by_name">
             <label :for="`${id}-rb-name`" class="block text-sm font-medium text-slate-700">

@@ -199,8 +199,9 @@ const navItems = computed(() => {
     if (can('accounts.party_rates'))
       items.push({ name: 'accounts-party-rates', label: 'Party Rates' })
     if (can('accounts.cash'))
+      // Opens on the Summary tab (user, 2026-12-24).
       items.push({
-        name: 'accounts-cash-book',
+        name: 'accounts-cash-summary',
         label: 'Cash Management',
         section: '/accounts/cash',
       })
@@ -583,7 +584,11 @@ onBeforeUnmount(() => document.documentElement.classList.remove('staff-ui'))
         </button>
       </header>
 
-      <main id="main-content" tabindex="-1" class="flex-1 p-4 focus:outline-none sm:p-6 lg:p-8 print:p-0">
+      <main
+        id="main-content"
+        tabindex="-1"
+        class="flex-1 p-4 focus:outline-none sm:p-6 lg:p-8 print:p-0"
+      >
         <slot />
       </main>
       <AppToast />

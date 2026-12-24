@@ -307,4 +307,28 @@ describe('Cash section', () => {
     expect(wrapper.find('[data-line="transfer-9"]').text()).toContain('Contra')
     expect(wrapper.find('[data-book-note]').text()).toContain('contra lines')
   })
+
+  it('tags a cash payment deposited to their bank or sent by mobile banking (user, 2026-12-24)', async () => {
+    const day = BOOK.days[0]!
+    vi.mocked(fetchCashBook).mockResolvedValue({
+      ...BOOK,
+      days: [
+        {
+          ...day,
+          lines: [
+            {
+              ...day.lines[0]!,
+              handover: 'Cash → Bank',
+              account: 'Deposited to: City Bank, Feni · 777 · Slip 5521',
+            },
+          ],
+        },
+      ],
+    })
+    await mountView()
+    expect(wrapper.get('[data-handover]').text()).toBe('Cash → Bank')
+    expect(wrapper.get('[data-account]').text()).toBe(
+      'Deposited to: City Bank, Feni · 777 · Slip 5521',
+    )
+  })
 })

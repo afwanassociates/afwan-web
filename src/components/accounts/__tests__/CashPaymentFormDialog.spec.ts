@@ -546,9 +546,10 @@ describe('CashPaymentFormDialog', () => {
     await fillReceiver()
     await wrapper.find('[data-field="amount"] input').setValue('500')
 
-    // Deposited to their bank: their bank is needed, the slip is optional; no receiver.
+    // Deposited to their bank: their bank is needed, the slip is optional; who deposited it.
     await wrapper.find('[data-handover="bank_deposit"]').trigger('click')
-    expect(wrapper.find('[data-received-by]').exists()).toBe(false)
+    expect(wrapper.find('[data-received-by] legend').text()).toBe('Deposited by')
+    await wrapper.find('[data-field="received_by_name"] input').setValue('')
     expect(wrapper.find('[data-our-account]').exists()).toBe(false)
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -557,6 +558,10 @@ describe('CashPaymentFormDialog', () => {
       'Enter the bank name.',
     )
     expect(wrapper.find('[data-field="deposit_slip_no"]').text()).not.toContain('Enter')
+    expect(wrapper.find('[data-field="received_by_name"]').text()).toContain(
+      'Enter the name of who deposited the cash.',
+    )
+    await fillReceiver()
     const fill = (key: string, value: string) =>
       wrapper.find(`[data-deposit-fields] [data-field="${key}"] input`).setValue(value)
     await fill('bank_name', ' City  Bank ')
@@ -575,13 +580,14 @@ describe('CashPaymentFormDialog', () => {
         bank_account_number: '777888',
         deposit_slip_no: '5521',
         mobile_number: null,
-        received_by_name: null,
+        received_by_name: 'Rahim Uddin',
       }),
     )
 
     // Sent by mobile banking: the service and number are needed, the transaction ID is optional.
     await wrapper.find('[data-handover="mobile_send"]').trigger('click')
     expect(wrapper.find('[data-deposit-fields]').exists()).toBe(false)
+    expect(wrapper.find('[data-received-by] legend').text()).toBe('Sent by')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(createCashPayment).toHaveBeenCalledTimes(1)
@@ -604,7 +610,7 @@ describe('CashPaymentFormDialog', () => {
         mobile_trx_id: '9KD7X2',
         bank_name: null,
         deposit_slip_no: null,
-        received_by_name: null,
+        received_by_name: 'Rahim Uddin',
       }),
     )
 

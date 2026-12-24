@@ -57,7 +57,7 @@ const ROUTE_NAMES = [
   'admin-references',
   'admin-medical-centers',
   'accounts-parties',
-  'accounts-cash-book',
+  'accounts-cash-summary',
   'accounts-owner-loans',
   'accounts-approvals',
   'payment-report',
@@ -310,6 +310,14 @@ describe('StaffLayout menu', () => {
     expect(calling.classes()).toEqual(medicalLink.classes())
     expect(calling.get('[data-badge]').text()).toBe('3 pending')
     expect(calling.get('[data-badge]').classes()).toEqual(medicalLink.get('[data-badge]').classes())
+  })
+
+  it('opens Cash Management on its Summary tab (user, 2026-12-24)', async () => {
+    await mountAs('accounts')
+    const link = wrapper
+      .findAll('nav[aria-label="Staff portal"] a')
+      .find((a) => a.text().includes('Cash Management'))!
+    expect(link.attributes('href')).toBe('/accounts-cash-summary')
   })
 
   it('highlights the open step page only', async () => {

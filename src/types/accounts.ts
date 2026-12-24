@@ -731,6 +731,8 @@ export interface CashBookLine {
    * where a cash payment went ("Deposited to: …", "Sent by bKash: …").
    */
   account?: string | null
+  /** A cash payment not handed over: "Cash → Bank" or "Cash → Mobile banking" (user, 2026-12-24). */
+  handover?: string
 }
 
 export interface CashBookDay {
