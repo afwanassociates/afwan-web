@@ -5,8 +5,10 @@ import CashPaymentFormDialog from '../CashPaymentFormDialog.vue'
 import {
   createCashPayment,
   fetchPartySettlement,
+  removeCashPaymentBillCopy,
   searchParties,
   updateCashPayment,
+  uploadCashPaymentBillCopy,
 } from '@/api/accounts'
 import { fetchLastBank } from '@/api/bankAccounts'
 import { CASH_CONTEXT } from '@/lib/accounts'
@@ -41,6 +43,8 @@ vi.mock('@/api/accounts', () => ({
   createCashPayment: vi.fn(),
   updateCashPayment: vi.fn(),
   fetchPartySettlement: vi.fn(),
+  uploadCashPaymentBillCopy: vi.fn(),
+  removeCashPaymentBillCopy: vi.fn(),
 }))
 
 function party(overrides: Partial<Party> = {}): Party {
@@ -183,6 +187,14 @@ afterEach(() => {
 describe('CashPaymentFormDialog', () => {
   it('offers the payment types of each payee', async () => {
     await mountDialog()
+    // The payee tabs; the last one reads Expense (user, 2026-12-24).
+    expect(wrapper.findAll('[data-payee-type]').map((b) => b.text())).toEqual([
+      'Party / Client',
+      'Malaysia Agent',
+      'Recruitment Agent',
+      'Company owner',
+      'Expense',
+    ])
 
     // A party gets refunds; an owner gets a loan from the company (never a drawing).
     expect(radioLabels()).toEqual(['Refund'])
@@ -518,5 +530,146 @@ describe('CashPaymentFormDialog', () => {
     // Bank: no receiver section.
     await wrapper.find('[data-method="bank"]').trigger('click')
     expect(wrapper.find('[data-received-by]').exists()).toBe(false)
+  })
+
+  it('pays cash handed over, deposited to their bank or sent by mobile banking (user, 2026-12-24)', async () => {
+    await mountDialog({ presetParty: party() })
+    await wrapper.find('[data-method="cash"]').trigger('click')
+    // Handed over is the default: the receiver is asked for.
+    expect(wrapper.findAll('[data-handover]').map((b) => b.text())).toEqual([
+      'Handed over',
+      'Deposited to their bank',
+      'Sent by mobile banking',
+    ])
+    expect(wrapper.find('[data-handover="handed"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-received-by]').exists()).toBe(true)
+    await fillReceiver()
+    await wrapper.find('[data-field="amount"] input').setValue('500')
+
+    // Deposited to their bank: their bank is needed, the slip is optional; no receiver.
+    await wrapper.find('[data-handover="bank_deposit"]').trigger('click')
+    expect(wrapper.find('[data-received-by]').exists()).toBe(false)
+    expect(wrapper.find('[data-our-account]').exists()).toBe(false)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-deposit-fields] [data-field="bank_name"]').text()).toContain(
+      'Enter the bank name.',
+    )
+    expect(wrapper.find('[data-field="deposit_slip_no"]').text()).not.toContain('Enter')
+    const fill = (key: string, value: string) =>
+      wrapper.find(`[data-deposit-fields] [data-field="${key}"] input`).setValue(value)
+    await fill('bank_name', ' City  Bank ')
+    await fill('bank_branch', 'Feni')
+    await fill('bank_account_name', 'Rahman')
+    await fill('bank_account_number', '777 888')
+    await fill('deposit_slip_no', ' 5521 ')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payment_method: 'cash',
+        cash_handover: 'bank_deposit',
+        company_bank_account_id: null,
+        bank_name: 'City Bank',
+        bank_account_number: '777888',
+        deposit_slip_no: '5521',
+        mobile_number: null,
+        received_by_name: null,
+      }),
+    )
+
+    // Sent by mobile banking: the service and number are needed, the transaction ID is optional.
+    await wrapper.find('[data-handover="mobile_send"]').trigger('click')
+    expect(wrapper.find('[data-deposit-fields]').exists()).toBe(false)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-send-fields] [data-field="mobile_number"]').text()).toContain(
+      'Enter',
+    )
+    await wrapper.find('[data-send-fields] [data-field="mobile_provider"] select').setValue('bkash')
+    await wrapper
+      .find('[data-send-fields] [data-field="mobile_number"] input')
+      .setValue('01712345678')
+    await wrapper.find('[data-field="mobile_trx_id"] input').setValue(' 9KD7X2 ')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payment_method: 'cash',
+        cash_handover: 'mobile_send',
+        mobile_provider: 'bkash',
+        mobile_number: '01712345678',
+        mobile_trx_id: '9KD7X2',
+        bank_name: null,
+        deposit_slip_no: null,
+        received_by_name: null,
+      }),
+    )
+
+    // Not cash: no such choice, nothing sent for it.
+    await wrapper.find('[data-method="bank"]').trigger('click')
+    expect(wrapper.find('[data-field="cash_handover"]').exists()).toBe(false)
+  })
+
+  describe('bill copy (user, 2026-12-24)', () => {
+    async function chooseFile(name = 'rent.pdf', type = 'application/pdf') {
+      const file = new File(['%PDF-1.4'], name, { type })
+      const input = wrapper.find('[data-field="bill_copy"] input[type="file"]')
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+      return file
+    }
+
+    it('offers an optional bill copy on an expense only, and uploads it after saving', async () => {
+      const withCopy = payment({
+        bill_copy: { name: 'rent.pdf', mime: 'application/pdf', size: 8 },
+      })
+      vi.mocked(uploadCashPaymentBillCopy).mockResolvedValue(withCopy)
+      await mountDialog()
+      expect(wrapper.find('[data-field="bill_copy"]').exists()).toBe(false)
+
+      await wrapper.find('[data-payee-type="other"]').trigger('click')
+      expect(wrapper.find('[data-field="bill_copy"]').text()).toMatch(/Bill copy\s*\(optional\)/)
+      await wrapper.find('[data-field="payee_name"] input').setValue('Rahman Properties')
+      await wrapper.find('[data-field="expense_category"] select').setValue('office_rent')
+      await wrapper.find('[data-field="purpose"] input').setValue('Office rent')
+      await wrapper.find('[data-method="cash"]').trigger('click')
+      await fillReceiver()
+      await wrapper.find('[data-field="amount"] input').setValue('50')
+      const file = await chooseFile()
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(createCashPayment).toHaveBeenCalledOnce()
+      expect(uploadCashPaymentBillCopy).toHaveBeenCalledWith(4, file)
+      expect(wrapper.emitted('saved')).toEqual([[withCopy, true]])
+    })
+
+    it('saves an expense without a copy, uploading nothing', async () => {
+      await mountDialog({ payment: payment() })
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(updateCashPayment).toHaveBeenCalledOnce()
+      expect(uploadCashPaymentBillCopy).not.toHaveBeenCalled()
+      expect(removeCashPaymentBillCopy).not.toHaveBeenCalled()
+    })
+
+    it('shows the current copy when editing, and can remove it', async () => {
+      const withCopy = payment({
+        bill_copy: { name: 'rent.pdf', mime: 'application/pdf', size: 8 },
+      })
+      vi.mocked(updateCashPayment).mockResolvedValue(withCopy)
+      vi.mocked(removeCashPaymentBillCopy).mockResolvedValue(payment())
+      await mountDialog({ payment: withCopy })
+      expect(wrapper.find('[data-field="bill_copy"]').text()).toContain('rent.pdf')
+
+      await wrapper.find('[data-remove-bill-copy]').setValue(true)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(removeCashPaymentBillCopy).toHaveBeenCalledWith(4)
+    })
   })
 })

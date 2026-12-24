@@ -168,6 +168,43 @@ describe('CashPaymentPrintView', () => {
     expect(wrapper.find('[data-print-document]').exists()).toBe(false)
   })
 
+  it('shows cash deposited to their bank, or sent by mobile banking (user, 2026-12-24)', async () => {
+    await mountView(
+      payment({
+        payment_method: 'cash',
+        payment_method_label: 'Cash in hand',
+        cash_handover: 'bank_deposit',
+        cash_handover_label: 'Deposited to their bank',
+        bank_name: 'City Bank',
+        bank_branch: 'Feni',
+        bank_account_name: 'Rahman',
+        bank_account_number: '777',
+        deposit_slip_no: '5521',
+      }),
+    )
+    expect(wrapper.get('[data-paid-by]').text()).toBe('Cash in hand')
+    expect(wrapper.get('[data-handover]').text()).toBe('Deposited to their bank')
+    expect(wrapper.get('[data-other-bank]').text()).toBe('City Bank, Feni · Rahman 777')
+    expect(wrapper.get('[data-slip]').text()).toBe('5521')
+
+    await mountView(
+      payment({
+        payment_method: 'cash',
+        payment_method_label: 'Cash in hand',
+        cash_handover: 'mobile_send',
+        cash_handover_label: 'Sent by mobile banking',
+        mobile_provider: 'bkash',
+        mobile_provider_label: 'bKash',
+        mobile_number: '01712345678',
+        mobile_trx_id: '9KD7X2',
+      }),
+    )
+    expect(wrapper.get('[data-handover]').text()).toBe('Sent by mobile banking')
+    expect(wrapper.get('[data-sent-to]').text()).toBe('bKash, 01712345678')
+    expect(wrapper.get('[data-trx]').text()).toBe('9KD7X2')
+    expect(wrapper.find('[data-slip]').exists()).toBe(false)
+  })
+
   it('says when the payment cannot be loaded', async () => {
     await mountView(new Error('boom'))
 

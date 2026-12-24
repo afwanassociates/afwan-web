@@ -330,6 +330,14 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
                 </RouterLink>
                 <span v-else class="font-medium">{{ line.particulars }}</span>
                 <span v-if="line.detail" class="block text-xs text-muted">{{ line.detail }}</span>
+                <!-- Its own line (user, 2026-12-24): a bank entry's account ("Bank A/C: …"), or where a
+                     cash payment went ("Deposited to: …", "Sent by bKash: …"). -->
+                <span
+                  v-if="line.account"
+                  class="block text-xs font-semibold text-slate-700 tabular-nums"
+                  data-account
+                  >{{ line.account }}</span
+                >
               </td>
               <td v-if="isAll" :class="[TABLE_TD, 'text-xs whitespace-nowrap']" data-via>
                 <span

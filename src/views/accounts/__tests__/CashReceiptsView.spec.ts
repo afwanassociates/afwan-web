@@ -130,6 +130,22 @@ describe('CashReceiptsView', () => {
   it('has a Print link under each receipt number, opening it in a new tab', async () => {
     await mountView()
 
+    // The cards (user, 2026-12-24): no Waiting approval card and no approved-only note.
+    expect(
+      wrapper
+        .findAll('[data-totals] [data-card]')
+        .map((c) => [c.get('dt').text(), c.get('dd').text()]),
+    ).toEqual([
+      ['Money Receipts', '1'],
+      ['Pending approval', '0'],
+      ['Total received', '৳ 50,000.00'],
+      ['Cash in hand', '৳ 50,000.00'],
+      ['Bank', '৳ 0.00'],
+      ['Mobile banking', '৳ 0.00'],
+    ])
+    expect(wrapper.find('[data-pending-total]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Totals count approved entries only.')
+
     const link = wrapper.get('[data-receipt="49"] [data-print]')
     expect(link.text()).toContain('Print')
     expect(link.attributes('href')).toBe('/print/49')

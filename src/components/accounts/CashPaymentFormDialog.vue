@@ -2,12 +2,16 @@
 import { computed, inject, ref, useId, watch } from 'vue'
 import BaseDialog from '@/components/staff/BaseDialog.vue'
 import SearchSelect from '@/components/SearchSelect.vue'
+import ScanFileInput from '@/components/ScanFileInput.vue'
+import { useToast } from '@/composables/useToast'
 import {
   createCashPayment,
   fetchPartySettlement,
+  removeCashPaymentBillCopy,
   searchParties,
   submitEntryEdit,
   updateCashPayment,
+  uploadCashPaymentBillCopy,
 } from '@/api/accounts'
 import { searchAgents } from '@/api/agents'
 import { searchMalaysiaAgents } from '@/api/malaysiaAgents'
@@ -25,6 +29,7 @@ import { businessToday } from '@/lib/dates'
 import { errorMessage, errorStatus, fieldErrors } from '@/lib/errors'
 import type {
   SettlementPassport,
+  CashHandover,
   CashPayment,
   CashPaymentType,
   ExpenseCategory,
@@ -79,7 +84,8 @@ const PAYEES = [
   { value: 'malaysia_agent', label: 'Malaysia Agent' },
   { value: 'agent', label: 'Recruitment Agent' },
   { value: 'owner', label: 'Company owner' },
-  { value: 'other', label: 'Other' },
+  // Shown as Expense (user, 2026-12-24); the stored payee type stays 'other'.
+  { value: 'other', label: 'Expense' },
 ] as const
 
 const TYPES: Record<PayeeType, { value: CashPaymentType; label: string; hint: string }[]> = {
@@ -138,7 +144,62 @@ const bankAccountName = ref('')
 const bankAccountNumber = ref('')
 const mobileProvider = ref<MobileBankingProvider | ''>('')
 const mobileNumber = ref('')
-/* Cash in hand: who took the cash (user, 2026-12-15). */
+/*
+ * Cash in hand: how it was given (user, 2026-12-24). Handed over names who took it; deposited
+ * to their bank keeps their bank and the slip number; sent by mobile banking keeps their wallet
+ * and the transaction ID. Only our cash goes down in each.
+ */
+const cashHandover = ref<CashHandover>('handed')
+const HANDOVERS: { value: CashHandover; label: string }[] = [
+  { value: 'handed', label: 'Handed over' },
+  { value: 'bank_deposit', label: 'Deposited to their bank' },
+  { value: 'mobile_send', label: 'Sent by mobile banking' },
+]
+const depositSlipNo = ref('')
+const mobileTrxId = ref('')
+const DEPOSIT_FIELDS = [
+  {
+    key: 'bank_name',
+    label: 'Bank name',
+    max: 150,
+    numeric: false,
+    required: true,
+    model: bankName,
+  },
+  {
+    key: 'bank_branch',
+    label: 'Branch name',
+    max: 150,
+    numeric: false,
+    required: true,
+    model: bankBranch,
+  },
+  {
+    key: 'bank_account_name',
+    label: 'Account name',
+    max: 150,
+    numeric: false,
+    required: true,
+    model: bankAccountName,
+  },
+  {
+    key: 'bank_account_number',
+    label: 'Account number',
+    max: 40,
+    numeric: true,
+    required: true,
+    model: bankAccountNumber,
+  },
+  {
+    key: 'deposit_slip_no',
+    label: 'Deposit slip no.',
+    max: 50,
+    numeric: false,
+    required: false,
+    model: depositSlipNo,
+  },
+]
+/* Cash handed over: who took the cash (user, 2026-12-15). */
 const receivedByName = ref('')
 const receivedByMobile = ref('')
 const receivedByNid = ref('')
@@ -146,6 +207,10 @@ const note = ref('')
 const errors = ref<Record<string, string>>({})
 const banner = ref<string | null>(null)
 const isSaving = ref(false)
+const toast = useToast()
+/* An expense's optional bill copy (user, 2026-12-24): uploaded right after the payment saves. */
+const billCopy = ref<File | null>(null)
+const removeBillCopy = ref(false)
 
 /*
  * A refund to a party may name the returned passports it pays back (user, 2026-12-10): those
@@ -224,6 +289,8 @@ watch(open, (isOpen) => {
   purpose.value = p?.purpose ?? ''
   expenseCategory.value = p?.expense_category ?? ''
   billNo.value = p?.bill_no ?? ''
+  billCopy.value = null
+  removeBillCopy.value = false
   amount.value = p ? p.amount.toFixed(2) : ''
   date.value = p?.date ?? businessToday()
   method.value = p?.payment_method ?? ''
@@ -234,6 +301,9 @@ watch(open, (isOpen) => {
   bankAccountNumber.value = p?.bank_account_number ?? ''
   mobileProvider.value = p?.mobile_provider ?? ''
   mobileNumber.value = p?.mobile_number ?? ''
+  cashHandover.value = p?.cash_handover ?? 'handed'
+  depositSlipNo.value = p?.deposit_slip_no ?? ''
+  mobileTrxId.value = p?.mobile_trx_id ?? ''
   receivedByName.value = p?.received_by_name ?? ''
   receivedByMobile.value = p?.received_by_mobile ?? ''
   receivedByNid.value = p?.received_by_nid_passport ?? ''
@@ -286,9 +356,11 @@ async function save() {
   // The amount is asked for once "Paid via" is chosen.
   if (method.value && parsed.error) e.amount = parsed.error
   if (!method.value) e.payment_method = 'Choose how the money was paid.'
-  if (method.value === 'bank') {
-    if (!companyBankAccountId.value)
-      e.company_bank_account_id = 'Choose our bank account the money was paid from.'
+  const isDeposit = method.value === 'cash' && cashHandover.value === 'bank_deposit'
+  const isSend = method.value === 'cash' && cashHandover.value === 'mobile_send'
+  if (method.value === 'bank' && !companyBankAccountId.value)
+    e.company_bank_account_id = 'Choose our bank account the money was paid from.'
+  if (method.value === 'bank' || isDeposit) {
     if (!squish(bankName.value)) e.bank_name = 'Enter the bank name.'
     if (!squish(bankBranch.value)) e.bank_branch = 'Enter the branch name.'
     if (!squish(bankAccountName.value)) e.bank_account_name = 'Enter the bank account name.'
@@ -297,7 +369,7 @@ async function save() {
     else if (!/^[0-9A-Za-z-]+$/.test(accountNo))
       e.bank_account_number = 'Use only digits, letters and dashes.'
   }
-  if (method.value === 'cash') {
+  if (method.value === 'cash' && cashHandover.value === 'handed') {
     if (!squish(receivedByName.value))
       e.received_by_name = 'Enter the name of who received the cash.'
     const phone = normalizeWalletNumber(receivedByMobile.value)
@@ -305,7 +377,7 @@ async function save() {
       e.received_by_mobile = 'Enter an 11-digit mobile number (01XXXXXXXXX).'
   }
   const mobile = checkMobileBanking(mobileProvider.value, mobileNumber.value)
-  if (method.value === 'mobile_banking') Object.assign(e, mobile.errors)
+  if (method.value === 'mobile_banking' || isSend) Object.assign(e, mobile.errors)
   if (showRefunds.value) {
     for (const [pid, value] of Object.entries(refundPicks.value)) {
       const p = refundable.value.find((x) => x.id === Number(pid))
@@ -323,6 +395,9 @@ async function save() {
   const isBank = method.value === 'bank'
   const isMobile = method.value === 'mobile_banking'
   const isCash = method.value === 'cash'
+  const isHanded = isCash && cashHandover.value === 'handed'
+  const withBank = isBank || isDeposit
+  const withWallet = isMobile || isSend
   const payload = {
     date: date.value,
     payee_type: payeeType.value,
@@ -336,16 +411,19 @@ async function save() {
     bill_no: isOther ? squish(billNo.value) || null : null,
     amount: parsed.amount!,
     payment_method: method.value as PaymentMethod,
+    cash_handover: isCash ? cashHandover.value : null,
     company_bank_account_id: isBank ? companyBankAccountId.value : null,
-    bank_name: isBank ? squish(bankName.value) : null,
-    bank_branch: isBank ? squish(bankBranch.value) : null,
-    bank_account_name: isBank ? squish(bankAccountName.value) : null,
-    bank_account_number: isBank ? bankAccountNumber.value.replace(/\s+/g, '') : null,
-    mobile_provider: isMobile ? mobile.mobile_provider : null,
-    mobile_number: isMobile ? mobile.mobile_number : null,
-    received_by_name: isCash ? squish(receivedByName.value) : null,
-    received_by_mobile: isCash ? normalizeWalletNumber(receivedByMobile.value) || null : null,
-    received_by_nid_passport: isCash ? squish(receivedByNid.value) || null : null,
+    bank_name: withBank ? squish(bankName.value) : null,
+    bank_branch: withBank ? squish(bankBranch.value) : null,
+    bank_account_name: withBank ? squish(bankAccountName.value) : null,
+    bank_account_number: withBank ? bankAccountNumber.value.replace(/\s+/g, '') : null,
+    deposit_slip_no: isDeposit ? squish(depositSlipNo.value) || null : null,
+    mobile_provider: withWallet ? mobile.mobile_provider : null,
+    mobile_number: withWallet ? mobile.mobile_number : null,
+    mobile_trx_id: isSend ? squish(mobileTrxId.value) || null : null,
+    received_by_name: isHanded ? squish(receivedByName.value) : null,
+    received_by_mobile: isHanded ? normalizeWalletNumber(receivedByMobile.value) || null : null,
+    received_by_nid_passport: isHanded ? squish(receivedByNid.value) || null : null,
     note: squish(note.value) || null,
     refund_passports: showRefunds.value
       ? Object.entries(refundPicks.value).map(([pid, value]) => ({
@@ -362,9 +440,10 @@ async function save() {
       open.value = false
       return
     }
-    const saved = props.payment
+    let saved = props.payment
       ? await updateCashPayment(props.payment.id, payload)
       : await createCashPayment(payload)
+    saved = await saveBillCopy(saved)
     emit('saved', saved, !props.payment)
     open.value = false
   } catch (error) {
@@ -380,6 +459,27 @@ async function save() {
   } finally {
     isSaving.value = false
   }
+}
+
+/**
+ * After the payment saves: upload the chosen bill copy, or remove the old one. The payment is
+ * already saved, so a failure here only says so (open it again to retry).
+ */
+async function saveBillCopy(saved: CashPayment): Promise<CashPayment> {
+  if (saved.payment_type !== 'expense') return saved
+  try {
+    if (billCopy.value) return await uploadCashPaymentBillCopy(saved.id, billCopy.value)
+    if (removeBillCopy.value && saved.bill_copy) return await removeCashPaymentBillCopy(saved.id)
+  } catch (error) {
+    if (errorStatus(error) !== 401)
+      toast.error(
+        errorMessage(
+          error,
+          'The payment was saved, but the bill copy could not be uploaded. Edit it to try again.',
+        ),
+      )
+  }
+  return saved
 }
 
 const inputClass =
@@ -497,6 +597,23 @@ const segment = (active: boolean) =>
             />
             <p v-if="errors.bill_no" class="mt-1 text-sm text-red-700">{{ errors.bill_no }}</p>
           </div>
+        </div>
+        <!-- Optional bill copy (user, 2026-12-24); not on a correction of an approved one. -->
+        <div v-if="!correction" data-field="bill_copy">
+          <ScanFileInput
+            v-model="billCopy"
+            label="Bill copy"
+            :current-name="removeBillCopy ? null : (payment?.bill_copy?.name ?? null)"
+            :disabled="isSaving"
+            hint="A photo or PDF of the bill: JPG, PNG or PDF, up to 5 MB."
+          />
+          <label
+            v-if="payment?.bill_copy && !billCopy"
+            class="mt-2 flex items-center gap-2 text-sm text-slate-700"
+          >
+            <input v-model="removeBillCopy" type="checkbox" data-remove-bill-copy />
+            Remove the current bill copy
+          </label>
         </div>
       </template>
       <template v-else-if="payeeType === 'agent'">
@@ -716,7 +833,95 @@ const segment = (active: boolean) =>
         </p>
       </div>
 
-      <fieldset v-if="method === 'cash'" class="space-y-3" data-received-by>
+      <fieldset v-if="method === 'cash'" data-field="cash_handover">
+        <legend class="block text-sm font-medium text-slate-700">How was the cash given?</legend>
+        <!-- One row, three equal parts (user, 2026-12-24). -->
+        <div class="mt-1 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+          <button
+            v-for="option in HANDOVERS"
+            :key="option.value"
+            type="button"
+            class="rounded-lg px-2 py-2 text-center text-[13px] leading-tight font-semibold transition-colors"
+            :class="
+              cashHandover === option.value
+                ? 'bg-primary-900 text-white shadow-sm'
+                : 'text-slate-700 hover:bg-white'
+            "
+            :aria-pressed="cashHandover === option.value"
+            :data-handover="option.value"
+            @click="cashHandover = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+        <p v-if="errors.cash_handover" class="mt-1 text-sm text-red-700">
+          {{ errors.cash_handover }}
+        </p>
+      </fieldset>
+
+      <!-- Deposited to their bank: their account and the deposit slip. -->
+      <fieldset
+        v-if="method === 'cash' && cashHandover === 'bank_deposit'"
+        class="rounded-lg border border-slate-200 p-4"
+        data-deposit-fields
+      >
+        <legend class="px-1 text-sm font-semibold text-ink">Their bank</legend>
+        <p class="text-xs text-muted">The bank account the cash was deposited into.</p>
+        <div class="mt-2 grid gap-4 sm:grid-cols-2">
+          <div v-for="f in DEPOSIT_FIELDS" :key="f.key" :data-field="f.key">
+            <label :for="`${id}-dep-${f.key}`" class="block text-sm font-medium text-slate-700">
+              {{ f.label }}<span v-if="f.required" class="text-red-700" aria-hidden="true"> *</span>
+            </label>
+            <input
+              :id="`${id}-dep-${f.key}`"
+              v-model="f.model.value"
+              type="text"
+              :inputmode="f.numeric ? 'numeric' : undefined"
+              :maxlength="f.max"
+              autocomplete="off"
+              :class="[inputClass, border(f.key), f.numeric ? 'tabular-nums' : '']"
+              :aria-invalid="errors[f.key] ? 'true' : undefined"
+            />
+            <p v-if="errors[f.key]" class="mt-1 text-sm text-red-700">{{ errors[f.key] }}</p>
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- Sent by mobile banking: their wallet and the transaction ID. -->
+      <div
+        v-if="method === 'cash' && cashHandover === 'mobile_send'"
+        class="space-y-3"
+        data-send-fields
+      >
+        <MobileBankingFields
+          v-model:provider="mobileProvider"
+          v-model:number="mobileNumber"
+          :errors="errors"
+        />
+        <div data-field="mobile_trx_id">
+          <label :for="`${id}-trx`" class="block text-sm font-medium text-slate-700">
+            Transaction ID
+          </label>
+          <input
+            :id="`${id}-trx`"
+            v-model="mobileTrxId"
+            type="text"
+            maxlength="50"
+            autocomplete="off"
+            :class="[inputClass, border('mobile_trx_id')]"
+            :aria-invalid="errors.mobile_trx_id ? 'true' : undefined"
+          />
+          <p v-if="errors.mobile_trx_id" class="mt-1 text-sm text-red-700">
+            {{ errors.mobile_trx_id }}
+          </p>
+        </div>
+      </div>
+
+      <fieldset
+        v-if="method === 'cash' && cashHandover === 'handed'"
+        class="space-y-3"
+        data-received-by
+      >
         <legend class="text-sm font-semibold text-slate-800">Received by</legend>
         <div class="grid gap-3 sm:grid-cols-3">
           <div data-field="received_by_name">

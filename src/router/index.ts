@@ -553,7 +553,14 @@ const router = createRouter({
           path: 'cash',
           component: () => import('@/views/accounts/CashLayout.vue'),
           children: [
-            { path: '', redirect: { name: 'accounts-cash-book' } },
+            { path: '', redirect: { name: 'accounts-cash-summary' } },
+            {
+              // Counts per kind and the money today (user, 2026-12-24), for the accounts team.
+              path: 'summary',
+              name: 'accounts-cash-summary',
+              component: () => import('@/views/accounts/CashSummaryView.vue'),
+              meta: { permission: 'accounts.cash', title: staffTitle('Cash Summary') },
+            },
             {
               path: 'book',
               name: 'accounts-cash-book',

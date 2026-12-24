@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import CashPaymentsView from '../CashPaymentsView.vue'
-import { listCashPayments, type CashPaymentPage } from '@/api/accounts'
+import { fetchCashPaymentBillCopy, listCashPayments, type CashPaymentPage } from '@/api/accounts'
+import { openBillCopy } from '@/lib/billCopy'
 import { useAuthStore } from '@/stores/auth'
 import { makeUser } from '@/test/helpers'
 
@@ -18,7 +19,9 @@ vi.mock('@/api/accounts', () => ({
   deleteCashPayment: vi.fn(),
   fetchParty: vi.fn(),
   listCashPayments: vi.fn(),
+  fetchCashPaymentBillCopy: vi.fn(),
 }))
+vi.mock('@/lib/billCopy', () => ({ openBillCopy: vi.fn(async () => null) }))
 
 const approved = {
   id: 79,
@@ -111,6 +114,22 @@ describe('CashPaymentsView', () => {
     )
     await flushPromises()
 
+    // The cards (user, 2026-12-24): six, no Waiting approval card and no approved-only note.
+    expect(
+      wrapper
+        .findAll('[data-totals] [data-card]')
+        .map((c) => [c.get('dt').text(), c.get('dd').text()]),
+    ).toEqual([
+      ['Payment Receipts', '1'],
+      ['Pending approval', '0'],
+      ['Total paid', '৳ 2,500.00'],
+      ['From cash in hand', '৳ 2,500.00'],
+      ['From bank', '৳ 0.00'],
+      ['Mobile banking', '৳ 0.00'],
+    ])
+    expect(wrapper.find('[data-pending-total]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Totals count approved entries only.')
+
     const link = wrapper.get('[data-payment="79"] [data-print]')
     expect(link.text()).toContain('Print')
     expect(link.attributes('href')).toBe('/print/79')
@@ -118,5 +137,107 @@ describe('CashPaymentsView', () => {
     // Waiting for approval prints too (user, 2026-12-23).
     expect(wrapper.get('[data-payment="80"] [data-print]').attributes('href')).toBe('/print/80')
     expect(wrapper.find('[data-payment="80"] [data-print-locked]').exists()).toBe(false)
+  })
+
+  it('filters by expense type, from the URL and the Expense type box', async () => {
+    vi.mocked(listCashPayments).mockResolvedValue(page)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useAuthStore().user = makeUser({ role: 'accounts_head' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: CashPaymentsView },
+        { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
+        {
+          path: '/print/:id',
+          name: 'accounts-cash-payment-print',
+          component: { template: '<div />' },
+        },
+      ],
+    })
+    await router.push('/?expense_category=utility_bill')
+    wrapper = mount(
+      { template: '<RouterView />' },
+      {
+        global: {
+          plugins: [pinia, router],
+          stubs: { CashPaymentFormDialog: true, ConfirmDialog: true, ReturnReasonDialog: true },
+        },
+      },
+    )
+    await flushPromises()
+
+    expect(vi.mocked(listCashPayments).mock.lastCall![0]).toMatchObject({
+      expense_category: 'utility_bill',
+    })
+    const box = wrapper.get<HTMLSelectElement>('[data-expense-type-filter]')
+    expect(box.element.value).toBe('utility_bill')
+    expect(box.findAll('option').map((o) => o.text())).toEqual([
+      'All',
+      'Office rent',
+      'Utility bill (electricity, water, gas)',
+      'Other',
+    ])
+
+    await box.setValue('office_rent')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ expense_category: 'office_rent' })
+    expect(vi.mocked(listCashPayments).mock.lastCall![0]).toMatchObject({
+      expense_category: 'office_rent',
+      page: 1,
+    })
+
+    await box.setValue('')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(vi.mocked(listCashPayments).mock.lastCall![0].expense_category).toBeUndefined()
+  })
+
+  it('opens an expense bill copy from the list (user, 2026-12-24)', async () => {
+    vi.mocked(listCashPayments).mockResolvedValue({
+      ...page,
+      data: [
+        approved,
+        {
+          ...approved,
+          id: 81,
+          payment_no: 'CP-2026-0081',
+          bill_copy: { name: 'bill.pdf', mime: 'application/pdf', size: 9 },
+        },
+      ],
+    } as unknown as CashPaymentPage)
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useAuthStore().user = makeUser({ role: 'accounts_head' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: CashPaymentsView },
+        { path: '/parties/:id', name: 'accounts-party-ledger', component: { template: '<div />' } },
+        {
+          path: '/print/:id',
+          name: 'accounts-cash-payment-print',
+          component: { template: '<div />' },
+        },
+      ],
+    })
+    await router.push('/')
+    wrapper = mount(
+      { template: '<RouterView />' },
+      {
+        global: {
+          plugins: [pinia, router],
+          stubs: { CashPaymentFormDialog: true, ConfirmDialog: true, ReturnReasonDialog: true },
+        },
+      },
+    )
+    await flushPromises()
+
+    expect(wrapper.find('[data-payment="79"] [data-view-bill-copy]').exists()).toBe(false)
+    const link = wrapper.get('[data-payment="81"] [data-view-bill-copy]')
+    expect(link.text()).toBe('Bill copy of CP-2026-0081')
+    await link.trigger('click')
+    expect(openBillCopy).toHaveBeenCalledWith(81, fetchCashPaymentBillCopy)
   })
 })

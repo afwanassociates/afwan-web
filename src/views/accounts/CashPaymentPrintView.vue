@@ -110,6 +110,27 @@ const forText = computed(() => {
         <dt class="text-slate-500">Receiver bank</dt>
         <dd data-other-bank>{{ bankText(payment) }}</dd>
       </template>
+      <!-- Cash deposited to their bank or sent by mobile banking (user, 2026-12-24). -->
+      <template v-if="payment.cash_handover === 'bank_deposit'">
+        <dt class="text-slate-500">Cash given</dt>
+        <dd data-handover>{{ payment.cash_handover_label }}</dd>
+        <dt class="text-slate-500">Their bank</dt>
+        <dd data-other-bank>{{ bankText(payment) }}</dd>
+        <template v-if="payment.deposit_slip_no">
+          <dt class="text-slate-500">Deposit slip no.</dt>
+          <dd data-slip>{{ payment.deposit_slip_no }}</dd>
+        </template>
+      </template>
+      <template v-if="payment.cash_handover === 'mobile_send'">
+        <dt class="text-slate-500">Cash given</dt>
+        <dd data-handover>{{ payment.cash_handover_label }}</dd>
+        <dt class="text-slate-500">Sent to</dt>
+        <dd data-sent-to>{{ payment.mobile_provider_label }}, {{ payment.mobile_number }}</dd>
+        <template v-if="payment.mobile_trx_id">
+          <dt class="text-slate-500">Transaction ID</dt>
+          <dd data-trx>{{ payment.mobile_trx_id }}</dd>
+        </template>
+      </template>
       <dt class="text-slate-500">For</dt>
       <dd data-for>{{ forText }}</dd>
       <template v-if="payment.purpose">

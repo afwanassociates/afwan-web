@@ -174,7 +174,9 @@ describe('Summary › Receipts & Payments Account', () => {
       from: '2026-11-01',
       to: '2026-11-30',
     })
-    expect(wrapper.get('[data-rp-period]').text()).toBe('For the Month of November 2026 (01-11-2026 – 30-11-2026)')
+    expect(wrapper.get('[data-rp-period]').text()).toBe(
+      'For the Month of November 2026 (01-11-2026 – 30-11-2026)',
+    )
     expect(wrapper.get('[data-preset="last_month"]').attributes('aria-pressed')).toBe('true')
 
     await wrapper.get('[data-preset="this_month"]').trigger('click')

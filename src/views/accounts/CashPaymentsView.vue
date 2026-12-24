@@ -14,15 +14,19 @@ import ListPager from '@/components/accounts/ListPager.vue'
 import SearchFilterPanel from '@/components/accounts/SearchFilterPanel.vue'
 import RowMenu from '@/components/RowMenu.vue'
 import PrintLink from '@/components/accounts/PrintLink.vue'
+import TotalCards, { type TotalCard } from '@/components/accounts/TotalCards.vue'
 import {
   deleteCashPayment,
+  fetchCashPaymentBillCopy,
   fetchParty,
   listCashPayments,
   type CashPaymentPage,
 } from '@/api/accounts'
 import { useApprovalActions } from '@/composables/useApprovalActions'
+import { useExpenseTypes } from '@/composables/useExpenseTypes'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
+import { openBillCopy } from '@/lib/billCopy'
 import { formatMoney, useCashRefresh } from '@/lib/accounts'
 import { toDisplayDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
@@ -46,6 +50,12 @@ import type {
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+
+/** Opens an expense's bill copy in a new tab (user, 2026-12-24). */
+async function viewBillCopy(payment: CashPayment) {
+  const error = await openBillCopy(payment.id, fetchCashPaymentBillCopy)
+  if (error) toast.error(error)
+}
 const refreshCash = useCashRefresh()
 
 const ids = {
@@ -55,6 +65,7 @@ const ids = {
   to: useId(),
   who: useId(),
   type: useId(),
+  expense: useId(),
   via: useId(),
 }
 
@@ -66,6 +77,8 @@ interface Filters {
   payee_type: '' | PayeeType
   payment_type: '' | CashPaymentType
   payment_method: '' | PaymentMethod
+  /** An expense type's key (user, 2026-12-24). */
+  expense_category: string
   page: number
 }
 
@@ -97,6 +110,9 @@ const filters = computed<Filters>(() => {
       'bank',
       'mobile_banking',
     ] as const),
+    expense_category: /^[a-z0-9_]{1,30}$/.test(text(route.query.expense_category))
+      ? text(route.query.expense_category)
+      : '',
     page: Number.isInteger(page) && page > 1 ? page : 1,
   }
 })
@@ -131,6 +147,9 @@ const to = filterModel('to')
 const payeeType = filterModel('payee_type')
 const paymentType = filterModel('payment_type')
 const paymentMethod = filterModel('payment_method')
+const expenseCategory = filterModel('expense_category')
+/** The Expense type filter's choices: the expense types (Settings › Expense Types). */
+const { options: expenseTypes } = useExpenseTypes()
 
 const search = ref(filters.value.q)
 const debounced = useDebounce(
@@ -168,6 +187,7 @@ async function load() {
       payee_type: f.payee_type || undefined,
       payment_type: f.payment_type || undefined,
       payment_method: f.payment_method || undefined,
+      expense_category: f.expense_category || undefined,
       page: f.page,
       per_page: perPage.value,
     })
@@ -317,6 +337,55 @@ const inputClass =
 /** An action in a row's "⋯" menu. */
 const menuItemClass =
   'block w-full px-4 py-2 text-left text-sm font-semibold hover:bg-slate-50 disabled:opacity-50'
+
+/** The cards over the list (user, 2026-12-24): approved totals and how many wait for approval. */
+const totalCards = computed<TotalCard[] | null>(() => {
+  const m = list.value?.meta
+  if (!m) return null
+  const cards: TotalCard[] = [
+    {
+      key: 'count',
+      label: 'Payment Receipts',
+      tone: 'border-l-indigo-900 text-indigo-900',
+      value: m.totals.count,
+    },
+    {
+      key: 'pending',
+      label: 'Pending approval',
+      tone: 'border-l-amber-500 text-amber-800',
+      attrs: { 'data-pending-count': '' },
+      value: m.pending.count,
+    },
+    {
+      key: 'total',
+      label: 'Total paid',
+      tone: 'border-l-orange-600 text-orange-700',
+      fill: 'bg-orange-50',
+      attrs: { 'data-total-amount': '' },
+      value: `৳ ${formatMoney(m.totals.amount)}`,
+    },
+    {
+      key: 'cash',
+      label: 'From cash in hand',
+      tone: 'border-l-green-700 text-green-800',
+      value: `৳ ${formatMoney(m.totals.cash)}`,
+    },
+    {
+      key: 'bank',
+      label: 'From bank',
+      tone: 'border-l-blue-700 text-blue-800',
+      value: `৳ ${formatMoney(m.totals.bank)}`,
+    },
+    {
+      key: 'mobile',
+      label: 'Mobile banking',
+      tone: 'border-l-violet-600 text-violet-800',
+      attrs: { 'data-total-mobile': '' },
+      value: `৳ ${formatMoney(m.totals.mobile_banking)}`,
+    },
+  ]
+  return cards
+})
 </script>
 
 <template>
@@ -334,51 +403,7 @@ const menuItemClass =
       </button>
     </div>
 
-    <dl v-if="list" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7" data-totals>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">Payments</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">{{ list.meta.totals.count }}</dd>
-      </div>
-      <div class="glass-card p-4 ring-1 ring-amber-300" data-pending-count>
-        <dt class="text-xs font-semibold tracking-wider text-amber-800 uppercase">
-          Pending approval
-        </dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">{{ list.meta.pending.count }}</dd>
-      </div>
-      <div class="glass-card p-4 ring-2 ring-accent-400">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">Total paid</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums" data-total-amount>
-          ৳ {{ formatMoney(list.meta.totals.amount) }}
-        </dd>
-      </div>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">From cash in hand</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">
-          ৳ {{ formatMoney(list.meta.totals.cash) }}
-        </dd>
-      </div>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">From bank</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">
-          ৳ {{ formatMoney(list.meta.totals.bank) }}
-        </dd>
-      </div>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">Mobile banking</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums" data-total-mobile>
-          ৳ {{ formatMoney(list.meta.totals.mobile_banking) }}
-        </dd>
-      </div>
-      <div class="glass-card p-4 ring-1 ring-amber-300" data-pending-total>
-        <dt class="text-xs font-semibold tracking-wider text-amber-800 uppercase">
-          Waiting approval
-        </dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">
-          {{ list.meta.pending.count }} · ৳ {{ formatMoney(list.meta.pending.amount) }}
-        </dd>
-      </div>
-    </dl>
-    <p v-if="list" class="mt-2 text-xs text-muted">Totals count approved entries only.</p>
+    <TotalCards v-if="totalCards" :cards="totalCards" columns="md:grid-cols-3 xl:grid-cols-6" />
 
     <section class="glass-card mt-4 p-4 sm:p-6" aria-label="Cash payments">
       <SearchFilterPanel :count="filterCount" @clear="clearFilters">
@@ -425,6 +450,22 @@ const menuItemClass =
               <option value="refund">Refund</option>
               <option value="owner_loan">Owner loan</option>
               <option value="expense">Expense</option>
+            </select>
+          </div>
+          <div>
+            <label :for="ids.expense" class="block text-sm font-medium text-slate-700"
+              >Expense type</label
+            >
+            <select
+              :id="ids.expense"
+              v-model="expenseCategory"
+              :class="inputClass"
+              data-expense-type-filter
+            >
+              <option value="">All</option>
+              <option v-for="t in expenseTypes" :key="t.value" :value="t.value">
+                {{ t.label }}
+              </option>
             </select>
           </div>
           <div>
@@ -524,6 +565,15 @@ const menuItemClass =
                     <span v-if="p.bill_no" class="block text-xs text-muted" data-bill-no>
                       Bill no. {{ p.bill_no }}
                     </span>
+                    <button
+                      v-if="p.bill_copy"
+                      type="button"
+                      class="mt-0.5 text-xs font-semibold text-primary-700 underline-offset-4 hover:underline print:hidden"
+                      data-view-bill-copy
+                      @click="viewBillCopy(p)"
+                    >
+                      Bill copy<span class="sr-only"> of {{ p.payment_no }}</span>
+                    </button>
                   </td>
                   <td :class="TABLE_TD">
                     {{ p.payment_method_label }}
@@ -538,6 +588,24 @@ const menuItemClass =
                       class="block text-xs text-muted"
                     >
                       {{ p.mobile_provider_label }}, {{ p.mobile_number }}
+                    </span>
+                    <!-- Cash deposited to their bank or sent by mobile banking (user, 2026-12-24). -->
+                    <span
+                      v-else-if="p.cash_handover === 'bank_deposit'"
+                      class="block text-xs text-muted"
+                      data-handover
+                    >
+                      Deposited to {{ p.bank_name }}, {{ p.bank_branch }} <br />{{
+                        p.bank_account_name
+                      }}
+                      · {{ p.bank_account_number }}
+                    </span>
+                    <span
+                      v-else-if="p.cash_handover === 'mobile_send'"
+                      class="block text-xs text-muted"
+                      data-handover
+                    >
+                      Sent by {{ p.mobile_provider_label }}, {{ p.mobile_number }}
                     </span>
                   </td>
                   <td

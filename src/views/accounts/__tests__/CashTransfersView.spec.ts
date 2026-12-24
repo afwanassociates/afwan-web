@@ -93,6 +93,20 @@ describe('CashTransfersView', () => {
     )
     await flushPromises()
 
+    // The cards (user, 2026-12-24): no Waiting approval card and no approved-only note.
+    expect(
+      wrapper
+        .findAll('[data-totals] [data-card]')
+        .map((c) => [c.get('dt').text(), c.get('dd').text()]),
+    ).toEqual([
+      ['Deposit / Withdrawal Receipts', '1'],
+      ['Pending approval', '1'],
+      ['Deposited / cash in', '৳ 1,00,000.00'],
+      ['Withdrawn / cash out', '৳ 0.00'],
+    ])
+    expect(wrapper.find('[data-pending-total]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Totals count approved entries only.')
+
     const link = wrapper.get('[data-transfer="10"] [data-print]')
     expect(link.attributes('href')).toBe('/print/10')
     expect(link.attributes('target')).toBe('_blank')

@@ -78,6 +78,7 @@ async function mountView(role: Role = 'accounts', path = '/accounts/cash/book') 
         path: '/accounts/cash',
         component: CashLayout,
         children: [
+          { path: 'summary', name: 'accounts-cash-summary', component: Empty },
           { path: 'book', name: 'accounts-cash-book', component: CashBookView },
           { path: 'receive', name: 'accounts-cash-receipts', component: Empty },
           { path: 'payment', name: 'accounts-cash-payments', component: Empty },
@@ -124,67 +125,23 @@ afterEach(() => {
 })
 
 describe('Cash section', () => {
-  it('shows the money summary and the opening balance to the accounts head only', async () => {
-    await mountView('accounts_head')
-
-    const cards = wrapper
-      .findAll('[data-cash-header] [data-closing]')
-      .map((c) => c.attributes('data-closing'))
-    expect(cards).toEqual(['received', 'paid', 'expenses', 'cash', 'bank', 'mobile', 'total'])
-    expect(wrapper.find('[data-closing="received"]').text()).toMatch(
-      /Total Received Amount\s*৳ 60,000.00/,
-    )
-    expect(wrapper.find('[data-closing="paid"]').text()).toMatch(/Total Paid Amount\s*৳ 8,800.00/)
-    // What was paid, split: a loan to an owner is not spending.
-    expect(wrapper.findAll('[data-closing="paid"] [data-note] li').map((li) => li.text())).toEqual([
-      'Expenses ৳ 3,800.00',
-      'Refunds ৳ 0.00',
-      'Owner loans ৳ 5,000.00',
-      'Recruitment Agent payments ৳ 0.00',
-      'Malaysia Agent payments ৳ 0.00',
-    ])
-    expect(wrapper.find('[data-closing="expenses"]').text()).toMatch(/Total Expenses\s*৳ 6,800.00/)
-    expect(wrapper.find('[data-closing="cash"]').text()).toMatch(
-      /Closing Cash on Hand\s*৳ 1,200.00/,
-    )
-    expect(wrapper.find('[data-closing="bank"]').text()).toMatch(
-      /Closing Bank Balance\s*৳ 50,000.00/,
-    )
-    expect(wrapper.find('[data-closing="mobile"]').text()).toMatch(
-      /Closing Mobile Banking Balance\s*−৳ 300.00/,
-    )
-    // Cash + bank + mobile banking.
-    expect(wrapper.find('[data-closing="total"]').text()).toMatch(
-      /Grand Total Closing Balance\s*৳ 50,900.00/,
-    )
-    // Waiting approval is not shown at the top.
-    expect(wrapper.find('[data-cash-pending]').exists()).toBe(false)
-    // Today's opening cash is worked out; the starting balance sits under it.
-    expect(wrapper.find('[data-cash-header] [data-opening-today]').text()).toBe('৳ 1,100.00')
-    expect(wrapper.find('[data-cash-header] [data-opening]').text()).toMatch(
-      /Starting ৳ 1,000.00 on 01-10-2026/,
-    )
-    // The opening is worked out: nobody sets or changes it.
-    expect(wrapper.find('[data-set-opening]').exists()).toBe(false)
-    expect(wrapper.text()).not.toMatch(/Set opening balance|Change/)
-
-    // Accounts users see the tabs but no summary cards (the API doesn't send them the money).
-    wrapper.unmount()
-    vi.mocked(fetchCashSettings).mockResolvedValue({
-      opening_date: '2026-10-01',
-      today: '2026-10-20',
-    })
-    await mountView('accounts')
-    expect(wrapper.find('[data-cash-header]').exists()).toBe(false)
-    expect(wrapper.find('[data-set-opening]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Closing Cash on Hand')
-    expect(wrapper.findAll('[data-cash-tab]').map((t) => t.text())).toEqual([
-      'Cash Book',
-      'Cash Receive',
-      'Cash Payment',
-      'Deposit / Withdrawal',
-      'Expenses',
-    ])
+  it('shows no money on top of the Cash Book: it moved to the Summary tab (user, 2026-12-24)', async () => {
+    for (const role of ['accounts_head', 'accounts'] as const) {
+      await mountView(role)
+      expect(wrapper.find('[data-cash-header]').exists()).toBe(false)
+      expect(wrapper.find('[data-set-opening]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Closing Cash on Hand')
+      expect(wrapper.findAll('[data-cash-tab]').map((t) => t.text())).toEqual([
+        'Summary',
+        'Cash Book',
+        'Cash Receive',
+        'Cash Payment',
+        'Deposit / Withdrawal',
+        'Expenses',
+      ])
+      wrapper.unmount()
+    }
+    await mountView()
   })
 
   it('loads this month by default and shows each day with its closing', async () => {
@@ -265,7 +222,17 @@ describe('Cash section', () => {
     expect(wrapper.find('[data-book="cash"]').attributes('aria-current')).toBe('page')
     expect(wrapper.find('thead').text()).toContain('Cash in')
 
-    vi.mocked(fetchCashBook).mockResolvedValue({ ...BOOK, book: 'bank' })
+    // The bank book names our account each line went through.
+    vi.mocked(fetchCashBook).mockResolvedValue({
+      ...BOOK,
+      book: 'bank',
+      days: BOOK.days.map((d, i) => ({
+        ...d,
+        lines: d.lines.map((l, j) =>
+          i === 0 && j === 0 ? { ...l, account: 'Bank A/C: Dutch-Bangla Bank · 1001001001' } : l,
+        ),
+      })),
+    })
     await wrapper.find('[data-book="bank"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({
@@ -281,6 +248,9 @@ describe('Cash section', () => {
     expect(wrapper.find('#cash-book-title').text()).toBe('Bank Book')
     expect(wrapper.find('thead').text()).toContain('Money in')
     expect(wrapper.find('tfoot').text()).toContain('Total / closing bank balance')
+    // The bank account on its own line under the detail, not a column.
+    expect(wrapper.find('thead').text()).not.toContain('Bank account')
+    expect(wrapper.find('[data-account]').text()).toBe('Bank A/C: Dutch-Bangla Bank · 1001001001')
 
     // Changing the dates stays in the bank book.
     await wrapper.find('[data-today]').trigger('click')

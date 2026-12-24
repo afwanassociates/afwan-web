@@ -60,6 +60,7 @@ import type {
   StepDues,
   StepRate,
   StepDuesParams,
+  CashSummary,
 } from '@/types/accounts'
 
 /** Accounts area: accounts, admin and super_admin. Deleting is admin-only (403 otherwise). */
@@ -238,6 +239,8 @@ export interface CashPaymentListParams {
   payee_type?: PayeeType
   payment_type?: CashPaymentType
   payment_method?: PaymentMethod
+  /** An expense type's key. */
+  expense_category?: string
   page?: number
   per_page?: number
 }
@@ -341,6 +344,17 @@ export async function fetchCashBook(
     },
   })
   return data
+}
+
+/** Cash Management › Summary: counts per kind in the period, and the money today. */
+export async function fetchCashSummary(params: {
+  from?: string
+  to?: string
+}): Promise<CashSummary> {
+  const { data } = await api.get<{ data: CashSummary }>(`${BASE}/cash-summary`, {
+    params: { from: params.from || undefined, to: params.to || undefined },
+  })
+  return data.data
 }
 
 export async function fetchCashSettings(): Promise<CashSettings> {
@@ -512,6 +526,31 @@ export async function deleteOwnerLoanBill(id: number): Promise<void> {
 /** The bill copy as a Blob (cookies are sent: the axios client uses withCredentials). */
 export async function fetchOwnerLoanBillCopy(id: number): Promise<Blob> {
   const { data } = await api.get<Blob>(`${BASE}/owner-loan-bills/${id}/copy`, {
+    responseType: 'blob',
+  })
+  return data
+}
+
+/** Upload (or replace) an expense payment's bill copy (user, 2026-12-24). */
+export async function uploadCashPaymentBillCopy(id: number, copy: File): Promise<CashPayment> {
+  const body = new FormData()
+  body.append('copy', copy)
+  const { data } = await api.post<{ data: CashPayment }>(
+    `${BASE}/cash-payments/${id}/bill-copy`,
+    body,
+  )
+  return data.data
+}
+
+/** Remove an expense payment's bill copy. */
+export async function removeCashPaymentBillCopy(id: number): Promise<CashPayment> {
+  const { data } = await api.delete<{ data: CashPayment }>(`${BASE}/cash-payments/${id}/bill-copy`)
+  return data.data
+}
+
+/** An expense payment's bill copy as a Blob. */
+export async function fetchCashPaymentBillCopy(id: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`${BASE}/cash-payments/${id}/bill-copy`, {
     responseType: 'blob',
   })
   return data

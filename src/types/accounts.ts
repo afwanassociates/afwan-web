@@ -247,6 +247,8 @@ export interface ReceiptOptions {
 
 /** How money came in or went out; only approved cash (not bank or mobile banking) counts in cash in hand. */
 export type PaymentMethod = 'cash' | 'bank' | 'mobile_banking'
+/** How a cash-in-hand payment was given (user, 2026-12-24). */
+export type CashHandover = 'handed' | 'bank_deposit' | 'mobile_send'
 
 /** Bangladesh mobile financial services (MFS); labels in MOBILE_BANKING_PROVIDERS. */
 export type MobileBankingProvider =
@@ -569,18 +571,25 @@ export interface CashPayment extends ApprovalFields {
   expense_category_label: string | null
   purpose: string | null
   bill_no: string | null
+  /** An expense's optional bill copy (user, 2026-12-24), when one was uploaded. */
+  bill_copy?: { name: string | null; mime: string | null; size: number | null } | null
   amount: number
   payment_method: PaymentMethod
   payment_method_label: string
+  /** Cash in hand only: how it was given (user, 2026-12-24); older API versions omit it. */
+  cash_handover?: CashHandover | null
+  cash_handover_label?: string | null
   /** Our bank account the money left from (payment) or came into (receipt); older ones: none. */
   company_bank_account?: CompanyBankAccountSummary | null
   bank_name: string | null
   bank_branch: string | null
   bank_account_name: string | null
   bank_account_number: string | null
+  deposit_slip_no?: string | null
   mobile_provider: MobileBankingProvider | null
   mobile_provider_label: string | null
   mobile_number: string | null
+  mobile_trx_id?: string | null
   /** Cash in hand: who took the cash (user, 2026-12-15); none on older payments. */
   received_by_name?: string | null
   received_by_mobile?: string | null
@@ -617,14 +626,17 @@ export interface CashPaymentPayload {
   bill_no: string | null
   amount: number
   payment_method: PaymentMethod
+  cash_handover: CashHandover | null
   /** Our bank account, for a bank entry. */
   company_bank_account_id: number | null
   bank_name: string | null
   bank_branch: string | null
   bank_account_name: string | null
   bank_account_number: string | null
+  deposit_slip_no: string | null
   mobile_provider: MobileBankingProvider | null
   mobile_number: string | null
+  mobile_trx_id: string | null
   /** Cash in hand: who took the cash (required then). */
   received_by_name: string | null
   received_by_mobile: string | null
@@ -714,6 +726,11 @@ export interface CashBookLine {
   via?: string
   /** All cash book only: a deposit or withdrawal's amount (moved, not in or out). */
   contra?: number
+  /**
+   * Its own line in every book: a bank entry's account ("Bank A/C: DBBL, Motijheel · 1001"), or
+   * where a cash payment went ("Deposited to: …", "Sent by bKash: …").
+   */
+  account?: string | null
 }
 
 export interface CashBookDay {
@@ -1388,4 +1405,22 @@ export interface ReceiptPaymentAccount {
     }[]
   }
   closing: MoneyPlaces
+}
+
+/** How many entries of one kind, and their amount. */
+export interface EntryCount {
+  count: number
+  amount: number
+}
+
+/** Cash Management › Summary (user, 2026-12-24): each kind by status in the period, and the money today. */
+export interface CashSummary {
+  from: string | null
+  to: string | null
+  receipts: Record<'approved' | 'pending' | 'returned', EntryCount>
+  payments: Record<'approved' | 'pending' | 'returned', EntryCount>
+  transfers: Record<'approved' | 'pending' | 'returned', EntryCount>
+  /** What the period's approved payments were for (they add up to payments.approved.amount). */
+  payments_breakdown?: FinanceSummary['paid_breakdown']
+  money: FinanceSummary
 }

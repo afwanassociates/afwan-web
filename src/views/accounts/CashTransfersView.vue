@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PrintLink from '@/components/accounts/PrintLink.vue'
+import TotalCards, { type TotalCard } from '@/components/accounts/TotalCards.vue'
 import { usePerPage } from '@/composables/usePerPage'
 import { can } from '@/lib/permissions'
 import { computed, ref, shallowRef, useId, watch } from 'vue'
@@ -259,6 +260,42 @@ const inputClass =
 /** An action in a row's "⋯" menu. */
 const menuItemClass =
   'block w-full px-4 py-2 text-left text-sm font-semibold hover:bg-slate-50 disabled:opacity-50'
+
+/** The cards over the list (user, 2026-12-24): approved totals and how many wait for approval. */
+const totalCards = computed<TotalCard[] | null>(() => {
+  const m = list.value?.meta
+  if (!m) return null
+  const cards: TotalCard[] = [
+    {
+      key: 'count',
+      label: 'Deposit / Withdrawal Receipts',
+      tone: 'border-l-indigo-900 text-indigo-900',
+      value: m.totals.count,
+    },
+    {
+      key: 'pending',
+      label: 'Pending approval',
+      tone: 'border-l-amber-500 text-amber-800',
+      attrs: { 'data-pending-count': '' },
+      value: m.pending.count,
+    },
+    {
+      key: 'deposit',
+      label: 'Deposited / cash in',
+      tone: 'border-l-blue-700 text-blue-800',
+      attrs: { 'data-total-deposit': '' },
+      value: `৳ ${formatMoney(m.totals.deposit)}`,
+    },
+    {
+      key: 'withdrawal',
+      label: 'Withdrawn / cash out',
+      tone: 'border-l-green-700 text-green-800',
+      attrs: { 'data-total-withdrawal': '' },
+      value: `৳ ${formatMoney(m.totals.withdrawal)}`,
+    },
+  ]
+  return cards
+})
 </script>
 
 <template>
@@ -276,43 +313,7 @@ const menuItemClass =
       </button>
     </div>
 
-    <dl v-if="list" class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5" data-totals>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">Entries</dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">{{ list.meta.totals.count }}</dd>
-      </div>
-      <div class="glass-card p-4 ring-1 ring-amber-300" data-pending-count>
-        <dt class="text-xs font-semibold tracking-wider text-amber-800 uppercase">
-          Pending approval
-        </dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">{{ list.meta.pending.count }}</dd>
-      </div>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">
-          Deposited / cash in
-        </dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums" data-total-deposit>
-          ৳ {{ formatMoney(list.meta.totals.deposit) }}
-        </dd>
-      </div>
-      <div class="glass-card p-4">
-        <dt class="text-xs font-semibold tracking-wider text-muted uppercase">
-          Withdrawn / cash out
-        </dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums" data-total-withdrawal>
-          ৳ {{ formatMoney(list.meta.totals.withdrawal) }}
-        </dd>
-      </div>
-      <div class="glass-card p-4 ring-1 ring-amber-300" data-pending-total>
-        <dt class="text-xs font-semibold tracking-wider text-amber-800 uppercase">
-          Waiting approval
-        </dt>
-        <dd class="mt-1 text-lg font-bold text-ink tabular-nums">
-          {{ list.meta.pending.count }} · ৳ {{ formatMoney(list.meta.pending.amount) }}
-        </dd>
-      </div>
-    </dl>
-    <p v-if="list" class="mt-2 text-xs text-muted">Totals count approved entries only.</p>
+    <TotalCards v-if="totalCards" :cards="totalCards" columns="lg:grid-cols-4" />
 
     <section class="glass-card mt-4 p-4 sm:p-6" aria-label="Deposits and withdrawals">
       <SearchFilterPanel :count="filterCount" @clear="clearFilters">

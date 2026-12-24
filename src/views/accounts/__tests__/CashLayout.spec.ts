@@ -42,6 +42,7 @@ async function mountLayout(role: 'accounts_head' | 'accounts') {
         path: '/accounts/cash',
         component: CashLayout,
         children: [
+          { path: 'summary', name: 'accounts-cash-summary', component: page },
           { path: 'book', name: 'accounts-cash-book', component: page },
           { path: 'receipts', name: 'accounts-cash-receipts', component: page },
           { path: 'payments', name: 'accounts-cash-payments', component: page },
@@ -66,27 +67,20 @@ describe('Cash Management layout', () => {
     expect(wrapper.get('h1').classes()).toContain('sr-only')
   })
 
-  it('folds the money cards into one bar that opens and closes them', async () => {
-    await mountLayout('accounts_head')
-
-    const bar = wrapper.get('[data-cash-summary-bar]')
-    expect(bar.get('[data-bar="total"]').text()).toContain('৳ 37,90,750.00')
-    expect(bar.get('[data-bar="cash"]').text()).toContain('৳ 9,53,000.00')
-    const cards = wrapper.get('[data-cash-header]')
-    expect(cards.isVisible()).toBe(false)
-    expect(bar.attributes('aria-expanded')).toBe('false')
-
-    await bar.trigger('click')
-    expect(cards.isVisible()).toBe(true)
-    expect(bar.attributes('aria-expanded')).toBe('true')
-
-    await bar.trigger('click')
-    expect(cards.isVisible()).toBe(false)
-  })
-
-  it('shows no money summary to accounts users', async () => {
-    await mountLayout('accounts')
-    expect(wrapper.find('[data-cash-summary-bar]').exists()).toBe(false)
-    expect(wrapper.find('[data-cash-header]').exists()).toBe(false)
+  it('has the Summary tab first and no money bar on top any more (user, 2026-12-24)', async () => {
+    for (const role of ['accounts_head', 'accounts'] as const) {
+      await mountLayout(role)
+      expect(wrapper.findAll('[data-cash-tab]').map((t) => t.text())).toEqual([
+        'Summary',
+        'Cash Book',
+        'Cash Receive',
+        'Cash Payment',
+        'Deposit / Withdrawal',
+        'Expenses',
+      ])
+      expect(wrapper.find('[data-cash-summary-bar]').exists()).toBe(false)
+      expect(wrapper.find('[data-cash-header]').exists()).toBe(false)
+      wrapper.unmount()
+    }
   })
 })
