@@ -116,7 +116,7 @@ function print() {
 
     <article
       v-else
-      class="relative mx-auto max-w-3xl overflow-hidden bg-white p-8 text-sm text-slate-900 shadow-md print:max-w-none print:p-0 print:shadow-none"
+      class="relative mx-auto max-w-3xl overflow-hidden bg-white p-8 text-sm text-slate-900 shadow-md print:max-w-none print:p-0.5 print:shadow-none"
       data-print-document
     >
       <!-- A cancelled entry: kept for the record, worth nothing. -->
@@ -207,3 +207,11 @@ function print() {
     </article>
   </main>
 </template>
+
+<style>
+/* Vouchers print on A4 (user, 2026-12-24): without this the printer's default, often Letter. */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+</style>
