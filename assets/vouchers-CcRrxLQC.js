@@ -1,0 +1,1 @@
+function e(e){return[`Prepared by`,`Accounts`,`Head of Accounts`,`Managing Director`,e]}export{e as t};

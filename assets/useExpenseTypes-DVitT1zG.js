@@ -1,0 +1,1 @@
+import{J as e,U as t,i as n}from"./runtime-core.esm-bundler-HiQq6OZr.js";import{r}from"./expenseTypes-C4XUt8h6.js";function i(i){let a=t([]),o=t(!1);async function s(){o.value=!1;try{a.value=await r()}catch{o.value=!0}}let c=n(()=>{let t=e(i);return t?.value&&!a.value.some(e=>e.value===t.value)?[...a.value,t]:a.value});return s(),{options:c,loadError:o,reload:s}}export{i as t};
