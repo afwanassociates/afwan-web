@@ -7,7 +7,9 @@ import SearchSelect from '@/components/SearchSelect.vue'
 import { bulkReturnPassports, listPassports } from '@/api/passports'
 import { searchReferences } from '@/api/references'
 import { fetchAgentTabCounts } from '@/api/agents'
+import { bulkMedicalSlip } from '@/api/medical'
 import { useAuthStore } from '@/stores/auth'
+import { useToast } from '@/composables/useToast'
 import { makePassport, makeUser, notStartedPassport } from '@/test/helpers'
 import { WORKFLOW_CONFIG } from '@/test/workflowFixtures'
 import type { PassportEntry, PassportFilters } from '@/types/passport'
@@ -40,7 +42,7 @@ vi.mock('@/api/agents', () => ({
   })),
 }))
 vi.mock('@/api/references', () => ({ searchReferences: vi.fn(async () => []) }))
-vi.mock('@/api/medical', () => ({ updateMedicalSlip: vi.fn() }))
+vi.mock('@/api/medical', () => ({ updateMedicalSlip: vi.fn(), bulkMedicalSlip: vi.fn() }))
 vi.mock('@/api/medicalCenters', () => ({
   searchMedicalCenters: vi.fn(async () => []),
   createMedicalCenter: vi.fn(),
@@ -248,12 +250,11 @@ describe('Passport List ("Passport entered" only)', () => {
       expect(wrapper.text()).not.toMatch(/scan/i)
     })
 
-    it('has Add medical slip, and Edit / Return to owner in the ⋯ menu (no Delete)', async () => {
-      // The passport team adds slips (admins cannot: the API refuses them too).
+    it('has Edit / Return to owner in the ⋯ menu (no Delete, no single Add medical slip)', async () => {
       await mountList('/passports', 'data_entry')
 
       const row = wrapper.get('tr[data-row]')
-      expect(row.text()).toContain('Add medical slip')
+      expect(row.find('[data-slip-action]').exists()).toBe(false)
       expect(row.text()).not.toContain('Return to owner')
       await row.get('[data-row-menu]').trigger('click')
       await flushPromises()
@@ -319,11 +320,41 @@ describe('Passport List ("Passport entered" only)', () => {
       expect(wrapper.get('[data-agent-cell]').text()).toContain('Waiting for approval')
     })
 
-    it('offers the medical slip once the agent is approved', async () => {
+    it('adds the medical slip of ticked passports: one final medical group (user, 2026-12-27)', async () => {
       vi.mocked(listPassports).mockResolvedValue(page([withAgent('approved')]))
+      vi.mocked(bulkMedicalSlip).mockResolvedValue({
+        group: { id: 9, name: 'Karim_Overseas_Final_1' },
+        count: 1,
+      })
       await mountList('/passports?tab=approved&agent=5', 'data_entry')
 
-      expect(wrapper.get('[data-slip-action="50"]').text()).toContain('Add medical slip')
+      expect(wrapper.find('[data-slip-action]').exists()).toBe(false)
+      expect(wrapper.find('[data-bulk-slip]').exists()).toBe(false)
+      await wrapper.get('tr[data-row] input[type="checkbox"]').setValue(true)
+      await wrapper.get('[data-bulk-undo] [data-bulk-slip]').trigger('click')
+      await flushPromises()
+      // The row shows the ticked passport; "date for all" fills it.
+      expect(wrapper.get('[data-slip-row="50"]').text()).toContain(
+        withAgent('approved').passport_number,
+      )
+      await wrapper.get('[data-bulk-slip-date]').setValue('2026-04-20')
+      await wrapper.get('[data-bulk-slip-date]').trigger('change')
+      expect(
+        (wrapper.get('[data-slip-row="50"] [data-slip-row-date]').element as HTMLInputElement)
+          .value,
+      ).toBe('2026-04-20')
+      await wrapper
+        .get('[data-bulk-slip-date]')
+        .element.closest('form')!
+        .dispatchEvent(new Event('submit'))
+      await flushPromises()
+      expect(bulkMedicalSlip).toHaveBeenCalledWith([
+        { passport_id: 50, medical_slip_date: '2026-04-20' },
+      ])
+      expect(useToast().toasts.value.map((t) => t.message)).toContain(
+        '1 medical slip(s) saved. Final group Karim_Overseas_Final_1 made.',
+      )
+
       expect(wrapper.find('[data-agent-action="50"]').exists()).toBe(false)
       // The agent is the tab: no agent column there.
       expect(wrapper.find('[data-agent-cell]').exists()).toBe(false)

@@ -77,3 +77,17 @@ export async function updateMedicalSlip(
   )
   return data.data
 }
+
+/**
+ * The medical slip dates of the ticked passports (user, 2026-12-27): a date per passport, one
+ * processing agent's passports only. They become one new final medical group.
+ */
+export async function bulkMedicalSlip(
+  slips: { passport_id: number; medical_slip_date: string }[],
+): Promise<{ group: { id: number; name: string }; count: number }> {
+  const { data } = await api.post<{ data: { group: { id: number; name: string }; count: number } }>(
+    `${BASE}/medical-slips/bulk`,
+    { slips },
+  )
+  return data.data
+}

@@ -5,6 +5,7 @@ import type { CashPayment } from '@/types/accounts'
 import type {
   AgentAssignment,
   AgentGroup,
+  AgentGroupPassports,
   AgentGroupRow,
   AgentMoneyCards,
   AgentPaymentsRow,
@@ -103,6 +104,19 @@ export async function listAgentGroups(): Promise<AgentGroupRow[]> {
 
 export async function fetchAgentGroup(id: number): Promise<AgentGroup> {
   const { data } = await api.get<{ data: AgentGroup }>(`${DATA_ENTRY}/agent-groups/${id}`)
+  return data.data
+}
+
+/** Deletes a not-final group with nothing left with the agent (user, 2026-12-27). */
+export async function deleteAgentGroup(id: number): Promise<void> {
+  await api.delete(`${DATA_ENTRY}/agent-groups/${id}`)
+}
+
+/** The group page: every passport sent in the group and where it is now. */
+export async function fetchAgentGroupPassports(id: number): Promise<AgentGroupPassports> {
+  const { data } = await api.get<{ data: AgentGroupPassports }>(
+    `${DATA_ENTRY}/agent-groups/${id}/passports`,
+  )
   return data.data
 }
 

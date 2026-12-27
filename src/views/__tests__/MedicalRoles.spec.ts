@@ -216,12 +216,12 @@ describe('Passport detail', () => {
     },
   )
 
-  it('a not-started passport still offers "Add medical slip"', async () => {
+  it('offers no single "Add medical slip": slips are added by ticking on Ready for Medical (user, 2026-12-27)', async () => {
     vi.mocked(getPassport).mockResolvedValue(makePassport(notStartedPassport()))
     vi.mocked(listMedicals).mockResolvedValue([])
     await mountView(PassportDetailView, 'data_entry', '/passports/42')
 
-    expect(action().text()).toBe('Add medical slip')
+    expect(action().exists()).toBe(false)
   })
 })
 

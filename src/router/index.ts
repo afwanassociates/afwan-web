@@ -177,6 +177,13 @@ const router = createRouter({
           meta: { title: staffTitle('Medical Groups') },
         },
         {
+          // One group's passports and where each is now; tick to send back (user, 2026-12-26).
+          path: 'agent-groups/:id(\\d+)',
+          name: 'agent-group',
+          component: () => import('@/views/agents/AgentGroupView.vue'),
+          meta: { title: staffTitle('Medical Group') },
+        },
+        {
           path: 'passports/new',
           name: 'passport-new',
           component: () => import('@/views/PassportFormView.vue'),

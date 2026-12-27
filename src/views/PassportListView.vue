@@ -5,7 +5,7 @@ import PerPageSelect from '@/components/PerPageSelect.vue'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ArrowIcon from '@/components/ArrowIcon.vue'
-import MedicalSlipModal from '@/components/MedicalSlipModal.vue'
+import BulkMedicalSlipDialog, { type SlipPassport } from '@/components/BulkMedicalSlipDialog.vue'
 import PassportTable from '@/components/PassportTable.vue'
 import ReturnPassportDialog from '@/components/ReturnPassportDialog.vue'
 import SelectionActionBar from '@/components/SelectionActionBar.vue'
@@ -319,33 +319,30 @@ watch(
 
 const pageLink = (page: number) => ({ query: queryWith({ page }) })
 
-/* ---------- Medical slip ---------- */
+/* ---------- Medical slip: tick many, one date, one final medical group (user, 2026-12-27) ---------- */
 
-/** data_entry, admin and super_admin (everyone who can open this page) may add a slip. */
-const slipOpen = ref(false)
-const slipPassport = ref<PassportEntry | null>(null)
+const canBulkSlip = computed(() => can('medical.slip'))
+const bulkSlipOpen = ref(false)
+/** Names of ticked passports seen on any page, for the slip dialog's rows. */
+const seenPassports = new Map<number, SlipPassport>()
+const slipPassports = computed<SlipPassport[]>(() => {
+  for (const e of list.value?.data ?? [])
+    seenPassports.set(e.id, {
+      id: e.id,
+      entry_no: e.entry_no,
+      passport_name: e.passport_name,
+      passport_number: e.passport_number,
+    })
+  return [...undoSelected.value].map((id) => seenPassports.get(id) ?? { id })
+})
 
-function openSlip(entry: PassportEntry) {
-  slipPassport.value = entry
-  slipOpen.value = true
-}
-
-/** The passport moved on to Medical → Pending: it leaves this list. Refresh list and counts. */
-function afterSlip() {
+/** Saved: they moved on to Medical → Pending and left this list. */
+function afterBulkSlip(result: { group: { id: number; name: string }; count: number }) {
+  toast.success(`${result.count} medical slip(s) saved. Final group ${result.group.name} made.`)
+  undoSelected.value = new Set()
   load()
   workflow.refresh()
 }
-
-// Everything here is "Passport entered": "Add medical slip" once the recruitment agent is approved
-// (older API versions send no agent_status: no check then).
-// Not while an undo of the agent waits for the Operations Head.
-const slipAction = (entry: PassportEntry) =>
-  can('medical.slip') &&
-  entry.medical_status === 'not_started' &&
-  (!entry.agent_status || entry.agent_status === 'approved') &&
-  !entry.agent_undo
-    ? 'Add medical slip'
-    : null
 
 /* ---------- recruitment agent (data entry assigns, the Operations Head approves) ---------- */
 
@@ -409,9 +406,6 @@ async function confirmUndoAgent(reason: string) {
 }
 
 const bulkAgentOpen = ref(false)
-
-const rowActionClass =
-  'rounded-md px-2 py-1.5 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 focus-visible:bg-primary-50'
 
 /* ---------- Return (the operations head) ---------- */
 
@@ -712,9 +706,20 @@ const inputClass =
               data-bulk-undo
               @run="askUndo"
               @clear="undoSelected = new Set()"
-            />
+            >
+              <button
+                v-if="canBulkSlip"
+                type="button"
+                class="rounded-full bg-accent-500 px-4 py-1.5 text-sm font-semibold text-primary-900 hover:bg-accent-400"
+                data-bulk-slip
+                @click="bulkSlipOpen = true"
+              >
+                Add medical slip
+              </button>
+            </SelectionActionBar>
             <p v-else class="text-xs text-muted" data-bulk-undo-hint>
-              Tick passports to ask the Operations Head to undo their agents together.
+              Tick passports of one agent to add their medical slip (one final medical group), or to
+              ask the Operations Head to undo their agents.
             </p>
           </div>
           <div v-if="bulkReturn.enabled.value" class="mb-3">
@@ -765,21 +770,6 @@ const inputClass =
               >
                 Undo requested
               </span>
-              <button
-                v-if="slipAction(entry)"
-                type="button"
-                :class="[
-                  rowActionClass,
-                  entry.medical_status === 'not_started'
-                    ? 'bg-accent-100 text-primary-900 hover:bg-accent-200'
-                    : 'text-primary-700',
-                ]"
-                :data-slip-action="entry.id"
-                @click="openSlip(entry)"
-              >
-                {{ slipAction(entry)
-                }}<span class="sr-only"> for passport {{ entry.passport_number }}</span>
-              </button>
             </template>
           </PassportTable>
 
@@ -817,11 +807,10 @@ const inputClass =
       </div>
     </section>
 
-    <MedicalSlipModal
-      v-model:open="slipOpen"
-      :passport="slipPassport"
-      success-message="Moved to Medical Pending"
-      @saved="afterSlip"
+    <BulkMedicalSlipDialog
+      v-model:open="bulkSlipOpen"
+      :passports="slipPassports"
+      @saved="afterBulkSlip"
     />
 
     <ReturnReasonDialog

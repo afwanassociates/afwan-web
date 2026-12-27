@@ -5,10 +5,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import MedicalView from '../MedicalView.vue'
 import PassportListView from '../PassportListView.vue'
 import { listPassports } from '@/api/passports'
-import { updateMedicalSlip } from '@/api/medical'
-import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import { httpError, makePassport, makeUser, notStartedPassport } from '@/test/helpers'
+import { makePassport, makeUser, notStartedPassport } from '@/test/helpers'
 import { WORKFLOW_CONFIG } from '@/test/workflowFixtures'
 import type { Role } from '@/types/auth'
 import type { PassportEntry, PassportFilters } from '@/types/passport'
@@ -97,19 +95,18 @@ async function mountAt(path: string, role: Role = 'data_entry') {
   await flushPromises()
 }
 
-const row = (id: number) =>
-  wrapper.findAll('tr[data-row]').find((r) => r.find(`[data-slip-action="${id}"]`).exists())
-
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => wrapper.unmount())
 
 describe('a new passport', () => {
-  it('appears in the Passport list (stage passport) with "Add medical slip"', async () => {
+  it('appears in the Passport list (stage passport), without a single "Add medical slip"', async () => {
     vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
     await mountAt('/passports')
 
     expect(listPassports).toHaveBeenCalledWith(expect.objectContaining({ stage: 'passport' }))
-    expect(row(50)!.get('[data-slip-action="50"]').text()).toContain('Add medical slip')
+    expect(wrapper.findAll('tr[data-row]')).toHaveLength(1)
+    // Slips are added by ticking passports on Ready for Medical (user, 2026-12-27).
+    expect(wrapper.find('[data-slip-action]').exists()).toBe(false)
   })
 
   it('is not listed in Medical → Pending', async () => {
@@ -139,91 +136,6 @@ describe('a new passport', () => {
     expect(pending.text()).toContain('05-10-2026') // the slip date
     expect(pending.text()).toContain('Not added')
     expect(pending.find('button[data-result="fit"]').exists()).toBe(true)
-  })
-})
-
-describe('"Add medical slip" in the Passport list', () => {
-  async function openSlipModal() {
-    await wrapper.get('[data-slip-action="50"]').trigger('click')
-    await flushPromises()
-  }
-  const slipForm = () =>
-    wrapper.findAll('form').find((f) => f.find('[data-field="medical_slip_date"]').exists())!
-  it('has no Medical slip no field', async () => {
-    vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
-    await mountAt('/passports')
-    await openSlipModal()
-
-    expect(slipForm().find('[data-field="medical_slip_no"]').exists()).toBe(false)
-    expect(slipForm().text()).not.toMatch(/slip no/i)
-  })
-
-  it('requires the "Medical slip date (MYGRAM)"', async () => {
-    vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
-    await mountAt('/passports')
-    await openSlipModal()
-
-    expect(slipForm().get('[data-field="medical_slip_date"] label').text()).toContain(
-      'Medical slip date (MYGRAM)',
-    )
-    await slipForm().trigger('submit')
-    await flushPromises()
-
-    expect(updateMedicalSlip).not.toHaveBeenCalled()
-    expect(slipForm().text()).toContain('Enter the medical slip date.')
-  })
-
-  it('saves the slip; the row leaves the list, counts refresh and a toast says so', async () => {
-    const { fetchWorkflowSummary } = await import('@/api/workflow')
-    vi.mocked(listPassports)
-      .mockResolvedValueOnce(page([NEW_PASSPORT]))
-      // Reloaded: it is no longer at the "Passport entered" stage.
-      .mockResolvedValue(page([]))
-    vi.mocked(updateMedicalSlip).mockResolvedValue(WITH_SLIP)
-    await mountAt('/passports')
-    const summaryCalls = vi.mocked(fetchWorkflowSummary).mock.calls.length
-    await openSlipModal()
-
-    await slipForm().get('[data-field="medical_slip_date"] input').setValue('2026-10-05')
-    await slipForm().trigger('submit')
-    await flushPromises()
-
-    // Only the slip date: the medical date and center are entered in step 1 of Fit.
-    expect(updateMedicalSlip).toHaveBeenCalledWith(50, { medical_slip_date: '2026-10-05' })
-    expect(listPassports).toHaveBeenCalledTimes(2)
-    expect(listPassports).toHaveBeenLastCalledWith(expect.objectContaining({ stage: 'passport' }))
-    expect(wrapper.find('[data-slip-action="50"]').exists()).toBe(false)
-    expect(wrapper.findAll('[data-row]')).toHaveLength(0)
-    expect(wrapper.find('[data-empty]').exists()).toBe(true)
-    expect(vi.mocked(fetchWorkflowSummary).mock.calls.length).toBeGreaterThan(summaryCalls)
-    expect(useToast().toasts.value.map((t) => t.message)).toContain('Moved to Medical Pending')
-  })
-
-  it('asks only for the slip date: no medical date or medical center', async () => {
-    vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
-    await mountAt('/passports')
-    await openSlipModal()
-
-    const fields = slipForm()
-      .findAll('[data-field]')
-      .map((f) => f.attributes('data-field'))
-    expect(fields).toEqual(['medical_slip_date'])
-    expect(slipForm().text()).not.toContain('Medical center')
-  })
-
-  it('keeps the dialog open with the server error on 422', async () => {
-    vi.mocked(listPassports).mockResolvedValue(page([NEW_PASSPORT]))
-    vi.mocked(updateMedicalSlip).mockRejectedValue(
-      httpError(422, { errors: { medical_slip_date: ['The medical slip date is required.'] } }),
-    )
-    await mountAt('/passports')
-    await openSlipModal()
-
-    await slipForm().get('[data-field="medical_slip_date"] input').setValue('2026-10-05')
-    await slipForm().trigger('submit')
-    await flushPromises()
-
-    expect(slipForm().text()).toContain('The medical slip date is required.')
   })
 })
 

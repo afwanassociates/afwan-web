@@ -1,4 +1,5 @@
 /** recruitment agents (afwan-api App\Models\RecruitmentAgent and PassportAgentAssignment). */
+import type { LatestStatus } from '@/types/passport'
 
 /** The short shape embedded in passports, assignments and payments. */
 export interface AgentSummary {
@@ -237,9 +238,65 @@ export interface AgentGroupRow {
   /** YYYY-MM-DD: the date the passports went to the agent. */
   assigned_date: string
   agent: { id: number; code: string; name: string; rl_number: string } | null
+  /** Made when the medical slip date was saved (user, 2026-12-27); assigned_date = slip date. */
+  is_final?: boolean
+  /** A final group's first and last slip date (its passports may differ). */
+  slip_date_from?: string | null
+  slip_date_to?: string | null
+  /** Passports still with the agent (user, 2026-12-26). */
   passports_count: number
+  /** Every passport ever sent in the group, undone or returned ones too (older API: absent). */
+  sent_count?: number
+  /** Where the group's passports are now, by status (older API: absent). */
+  breakdown?: AgentGroupStatusCount[]
   created_by: string | null
   created_at: string | null
+}
+
+/** Where a passport sent in a group is now (user, 2026-12-26). */
+export type AgentGroupStatus =
+  | 'returned'
+  | 'back_to_office'
+  | 'moved'
+  | 'correction'
+  | 'undo_waiting'
+  | 'slip_issued'
+  | 'agent_approval'
+  | 'waiting_slip'
+
+export interface AgentGroupStatusCount {
+  status: AgentGroupStatus
+  label: string
+  count: number
+}
+
+/** GET /api/data-entry/agent-groups/{id}/passports: the group page, every passport sent. */
+export interface AgentGroupPassports {
+  id: number
+  name: string
+  is_final?: boolean
+  assigned_date: string
+  agent: { id: number; code: string; name: string; rl_number: string } | null
+  created_by: string | null
+  breakdown: AgentGroupStatusCount[]
+  passports: {
+    id: number
+    entry_no: number
+    passport_name: string
+    passport_number: string
+    reference: string | null
+    company: string | null
+    /** YYYY-MM-DD */
+    medical_slip_date: string | null
+    status: AgentGroupStatus
+    status_label: string
+    /** The step it is at, even when returned to owner ("Medical: Pending"). */
+    latest_status?: LatestStatus
+    /** Can be sent back to the office (an undo request) now. */
+    can_send_back: boolean
+    /** Why not, when it is still with the agent but cannot be sent back. */
+    send_back_blocker: string | null
+  }[]
 }
 
 export type MedicalListCopy = 'agent' | 'office'

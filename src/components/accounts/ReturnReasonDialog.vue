@@ -19,6 +19,8 @@ const props = withDefaults(
     /** The confirm button, and its text while saving. */
     confirmLabel?: string
     busyLabel?: string
+    /** Text the reason box starts with (editable); empty by default. */
+    initialReason?: string
   }>(),
   {
     error: null,
@@ -26,6 +28,7 @@ const props = withDefaults(
     missingText: 'Write why it is returned, so the preparer can fix it.',
     confirmLabel: 'Return to preparer',
     busyLabel: 'Returning…',
+    initialReason: '',
   },
 )
 const emit = defineEmits<{ confirm: [reason: string] }>()
@@ -36,7 +39,7 @@ const missing = ref(false)
 
 watch(open, (isOpen) => {
   if (isOpen) {
-    reason.value = ''
+    reason.value = props.initialReason
     missing.value = false
   }
 })

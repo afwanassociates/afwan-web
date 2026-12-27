@@ -30,6 +30,8 @@ const emit = defineEmits<{ run: []; clear: [] }>()
     >
       {{ label }}
     </button>
+    <!-- More actions for the same ticks (e.g. Add medical slip). -->
+    <slot />
     <button
       type="button"
       class="rounded-full px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100"

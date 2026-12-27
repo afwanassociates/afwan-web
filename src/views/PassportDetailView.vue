@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import MedicalRetestDialog from '@/components/MedicalRetestDialog.vue'
-import MedicalSlipModal from '@/components/MedicalSlipModal.vue'
 import PassportHistoryTable from '@/components/PassportHistoryTable.vue'
 import PassportScanCard from '@/components/PassportScanCard.vue'
 import RecordStepModal from '@/components/RecordStepModal.vue'
@@ -194,17 +193,6 @@ const medicalDaysLeft = computed(() => {
   const m = medical.value
   if (!m?.valid_until) return null
   return m.days_left ?? daysLeft(m.valid_until, today)
-})
-
-/**
- * The only medical action here: "Add medical slip" for a passport whose medical has not
- * started. The medical date and the Fit / Unfit result are entered on the Medical page.
- */
-const medicalAction = computed(() => {
-  const p = passport.value
-  if (!p?.can.record_medical || !can('medical.slip') || p.medical_status !== 'not_started')
-    return null
-  return { label: 'Add medical slip', class: 'btn-accent' }
 })
 
 const backLink = computed(() =>
@@ -426,14 +414,6 @@ function onRetestSaved(result: MedicalResult) {
   afterChange()
 }
 
-/* ---------- Medical slip ---------- */
-
-const slipModalOpen = ref(false)
-
-function openRecord() {
-  slipModalOpen.value = true
-}
-
 const dt = 'text-muted'
 const dd = 'font-medium text-ink'
 </script>
@@ -479,16 +459,6 @@ const dd = 'font-medium text-ink'
           >
             Edit passport
           </RouterLink>
-          <button
-            v-if="medicalAction"
-            type="button"
-            class="btn text-sm"
-            :class="medicalAction.class"
-            data-medical-action
-            @click="openRecord"
-          >
-            {{ medicalAction.label }}
-          </button>
           <button
             v-if="passport.can.return"
             type="button"
@@ -706,8 +676,6 @@ const dd = 'font-medium text-ink'
         </div>
       </section>
     </template>
-
-    <MedicalSlipModal v-model:open="slipModalOpen" :passport="passport" @saved="afterChange" />
 
     <MedicalRetestDialog v-model:open="retestOpen" :passport="passport" @saved="onRetestSaved" />
 
