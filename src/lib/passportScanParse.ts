@@ -300,12 +300,16 @@ export function parsePersonalPage(text: string): PersonalPage {
   const father = labelled(/^.*?\bFa[a-z]{2,4}['’`]?s?\s*Name\s*[:;.]?/i)
   const mother = labelled(/^.*?\bMo[a-z]{2,4}['’`]?s?\s*Name\s*[:;.]?/i)
   // The holder's name: a "Name:" line before the father's (not the emergency contact's).
-  // OCR may put a mark or two before the label ("1 Name:", "|) Name:").
-  const holderLabel = /^[^A-Za-z]*(?:[A-Za-z0-9]{1,2}[^A-Za-z0-9]+)?Name\s*[:;]/i
+  // OCR may put a mark or a short word or two before the label ("1 Name:", "|) Name:",
+  // "SEL Name:"), and lose or misread its N ("TTL ame:", "tL Mame:"; user, 2026-12-30).
+  const holderLabel = /^[^A-Za-z]*(?:[A-Za-z0-9]{1,4}[^A-Za-z0-9]+){0,2}[NM]?ame\s*[:;]/i
   // It comes before every other label: with the father's label misread, the emergency
-  // contact's "Name:" must still never be taken for the holder's.
-  const firstOther = lines.findIndex((l) =>
-    /\b(?:Fa|Mo)[a-z]{2,4}['’`]?s?\s*Name|Spouse|Guardian|Perma?nent|Emergency|Relation/i.test(l),
+  // contact's "Name:" must still never be taken for the holder's. The page's title
+  // ("PERSONAL DATA AND EMERGENCY CONTACT") is not a label.
+  const firstOther = lines.findIndex(
+    (l) =>
+      !/personal\s*data/i.test(l) &&
+      /\b(?:Fa|Mo)[a-z]{2,4}['’`]?s?\s*Name|Spouse|Guardian|Perma?nent|Emergency|Relation/i.test(l),
   )
   const nameLine = lines.findIndex(
     (l, i) =>
@@ -331,6 +335,9 @@ export function parsePersonalPage(text: string): PersonalPage {
       }
       if (line.includes(':') || /emergency|contact|name|relation/i.test(line)) break
       if (parts.length > 2) break
+      // A Bangladeshi address ends "… - 7870, FARIDPUR" (post code, district): once it does,
+      // what follows is the next label misread ("LRN.", user 2026-12-30), not the address.
+      if (/\d{4}\s*[,.]\s*[A-Z][A-Z .'-]*[A-Z]$/.test(parts.join(' '))) break
       if (!parts[parts.length - 1]!.endsWith(',') && blank) break
       const more = addressValue(line)
       // Address print is capitals: a line of mostly small letters is OCR noise.

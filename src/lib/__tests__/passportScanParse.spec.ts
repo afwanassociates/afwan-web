@@ -350,3 +350,54 @@ describe('real scans (2)', () => {
     ).toBe('NIJ KAKRA, GABTALI, KADAMTALI - 5821, BOGURA')
   })
 })
+
+describe('real scans (3): RAHIM SHEIKH, the same passport as JPG and PDF (user, 2026-12-30)', () => {
+  // The personal data page as OCR read it from the JPG: the page title (with "EMERGENCY")
+  // inside the area, junk before "Name:" with its N lost, the "Emergency Contact:" label
+  // misread under the address.
+  const JPG =
+    " PERSONAL DATA/AND EMERGENCY CONTACT +\nRenee                  wk\nTTL ame:         RAHIM SHEIKH\n101 Father's Name:   ABUL SHEIK\n44 1 Mother's Name:    AISHA BEGUM\n\n) Legal Guardian's Name:\n: 311 Permanent Address: TITA ALFADANGA, ALFADANGA - 7870, FARIDPUR\nLRN.   c\ni Name:         ABUL SHEIK\n77 Relationship:     FATHER\n"
+  const PDF =
+    "     PERSONAL DATA/AND EMERGENCY. CONTACT\n\nSEL Name:         RAHIM SHEIKH\n\n7 Father's Name:     ABUL SHEIK\nv4 Mother's Name:    AISHA BEGUM\n\n)  Legal Guardian's Name:\nI: Permanent Address: TITA ALFADANGA, ALFADANGA - 7870, FARIDPUR\n"
+
+  it("reads the holder's name although the page title says EMERGENCY", () => {
+    expect(parsePersonalPage(JPG).name).toBe('RAHIM SHEIKH')
+    expect(parsePersonalPage(PDF).name).toBe('RAHIM SHEIKH')
+    expect(parsePersonalPage('tL Mame:                 RAHIM SHEIKH\n').name).toBe('RAHIM SHEIKH')
+  })
+
+  it('stops the address at its post code and district', () => {
+    expect(parsePersonalPage(JPG)).toEqual({
+      name: 'RAHIM SHEIKH',
+      fatherName: 'ABUL SHEIK',
+      motherName: 'AISHA BEGUM',
+      permanentAddress: 'TITA ALFADANGA, ALFADANGA - 7870, FARIDPUR',
+    })
+    expect(
+      parsePersonalPage('Permanent Address: TITA ALFADANGA, ALFADANGA - 7870, FARIDPUR\nJet  INE\n')
+        .permanentAddress,
+    ).toBe('TITA ALFADANGA, ALFADANGA - 7870, FARIDPUR')
+  })
+
+  it('reads line 1 with an added K two ways; the closer one wins on a misread page', () => {
+    const added = parseMrzName('P<BGDSHEIKH<K<KRAHIM<L<KKLLLLLLLLLLLLLLLLLLLKKKKKLKL', 'BGD')!
+    const clean = parseMrzName('P<BGDSHEIKH<<RAHIM<L<KKLKLLLLLLLLLLLLLLLKLKKKLKKL', 'BGD')!
+    expect(added).toEqual({ surname: 'SHEIKH', given: 'KRAHIM' })
+    // The page read right: either read of line 1 gives the page's name.
+    expect(pickPassportName(added, 'RAHIM SHEIKH')).toEqual({
+      name: 'RAHIM SHEIKH',
+      verified: true,
+    })
+    expect(pickPassportName(clean, 'RAHIM SHEIKH')).toEqual({
+      name: 'RAHIM SHEIKH',
+      verified: true,
+    })
+    // The page misread ("RAHM"): each read "agrees" within 2 letters, so the reader takes the
+    // closer one (1 edit for RAHIM, 2 for KRAHIM).
+    expect(pickPassportName(added, 'RAHM SHEIKH')?.name).toBe('KRAHIM SHEIKH')
+    expect(pickPassportName(clean, 'RAHM SHEIKH')).toEqual({ name: 'RAHIM SHEIKH', verified: true })
+    expect(editDistance('RAHIMSHEIKH', 'RAHMSHEIKH')).toBeLessThan(
+      editDistance('KRAHIMSHEIKH', 'RAHMSHEIKH'),
+    )
+  })
+})

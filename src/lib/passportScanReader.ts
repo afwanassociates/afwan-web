@@ -2,8 +2,10 @@ import type { Worker as OcrWorker, Line, Word } from 'tesseract.js'
 import { todayApiDate } from '@/lib/dates'
 import {
   cleanMrzLine,
+  editDistance,
   looksLikeMrzLine1,
   looksLikeMrzLine2,
+  mrzFullName,
   parseMrzLine2,
   parseMrzName,
   parseNameLine,
@@ -529,9 +531,28 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
     : 3
   if (mrzFailures >= 2) return { formatError: SCAN_UNCLEAR, fields: {}, unsure: [] }
   const country = mrz2?.nationality
-  const mrzName =
-    parseMrzName(mrzLines.find(looksLikeMrzLine1) ?? '', country) ??
-    (line1 ? parseMrzName(line1.text, country) : null)
+  // Line 1 as read twice (the band alone, then the whole page): OCR may add a letter in one
+  // read only ("SHEIKH<K<KRAHIM", user 2026-12-30). The personal data page decides which.
+  const mrzNames = [
+    parseMrzName(mrzLines.find(looksLikeMrzLine1) ?? '', country),
+    line1 ? parseMrzName(line1.text, country) : null,
+  ].filter((n, i, all): n is NonNullable<typeof n> => {
+    if (!n) return false
+    const key = mrzFullName(n)
+    return all.findIndex((m) => m !== null && mrzFullName(m) === key) === i
+  })
+  const mrzName = mrzNames[0] ?? null
+  /** The page's name checked against each read of line 1: the closest one that agrees. */
+  const bestName = (pageName?: string) => {
+    const letters = (value: string) => value.replace(/[^A-Z]/g, '')
+    const distance = (mrz: (typeof mrzNames)[number]) =>
+      editDistance(letters(mrzFullName(mrz)), letters(pageName ?? ''))
+    const agreeing = mrzNames
+      .map((mrz) => ({ mrz, pick: pickPassportName(mrz, pageName) }))
+      .filter((c) => c.pick?.verified)
+      .sort((a, b) => distance(a.mrz) - distance(b.mrz))
+    return agreeing[0]?.pick ?? pickPassportName(mrzName, pageName)
+  }
 
   // Pass 3: the personal data page's text area (left of its barcode), any text allowed.
   const mrzWidth = mrzRight - mrzLeft
@@ -574,7 +595,7 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
     ['4', 1],
   ]
   const personal: PersonalPage = {}
-  const nameAgrees = (name?: string) => Boolean(name && pickPassportName(mrzName, name)?.verified)
+  const nameAgrees = (name?: string) => Boolean(name && bestName(name)?.verified)
   for (const [layout, zoom] of READS) {
     const read = parsePersonalPage(
       await readArea(worker, canvas, personalArea, PAGE_CHARS, layout, zoom),
@@ -615,7 +636,7 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
   const fields: ScanFields = {}
   const unsure: (keyof ScanFields)[] = []
   // Given Name + Surname, checked between the MRZ and the personal data page.
-  const name = pickPassportName(mrzName, personal.name)
+  const name = bestName(personal.name)
   if (name) {
     fields.passport_name = name.name
     if (!name.verified) unsure.push('passport_name')
@@ -714,6 +735,39 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
         crops.permanent_address = crop(
           row(label ? middleOf(label) : fatherRow + rowHeight * 3, 1.9),
         )
+      }
+    } else {
+      // No labels read (their small grey print can be lost; user, 2026-12-30): each value's
+      // own line on the page, the topmost one (the holder's, not the emergency contact's).
+      const letters = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+      const lineOf = (value: string) => {
+        const want = letters(value)
+        // OCR lists blocks out of order: top to bottom, so the holder's comes first.
+        return [...lines]
+          .sort((a, b) => a.bbox.y0 - b.bbox.y0)
+          .find((l) => {
+            if (l.bbox.y1 >= mrzTop - lineHeight * 4) return false
+            const got = letters(l.text)
+            return got === want || (got.length > 3 && editDistance(got, want) <= 2)
+          })
+      }
+      const around = (l: Line) =>
+        clampRect(
+          shown,
+          l.bbox.x0 - lineHeight * 0.6,
+          l.bbox.y0 - lineHeight * 0.45,
+          l.bbox.x1 + lineHeight * 0.6,
+          l.bbox.y1 + lineHeight * 0.45,
+        )
+      const values: [keyof ScanFields, string | undefined][] = [
+        ['passport_name', fields.passport_name],
+        ['father_name', fields.father_name],
+        ['mother_name', fields.mother_name],
+        ['permanent_address', fields.permanent_address],
+      ]
+      for (const [key, value] of values) {
+        const line = value ? lineOf(value) : undefined
+        if (line) crops[key] = crop(around(line))
       }
     }
     // The photo page's printed values. Its print is too faint under the security pattern
