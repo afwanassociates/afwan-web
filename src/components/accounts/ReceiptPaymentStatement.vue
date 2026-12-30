@@ -37,7 +37,7 @@ const notesOf = (account: ReceiptPaymentAccount): Note[] => [
       <p class="text-sm text-slate-600" data-rp-period>For {{ period }}</p>
     </div>
 
-    <div class="mx-auto mt-5 max-w-3xl text-sm">
+    <div class="mx-auto mt-5 max-w-3xl text-sm print:mt-3">
       <div
         class="flex items-baseline justify-between border-b-2 border-slate-800 pb-1 text-base font-bold text-ink"
       >
@@ -54,14 +54,14 @@ const notesOf = (account: ReceiptPaymentAccount): Note[] => [
         </colgroup>
         <tbody>
           <tr class="border-b border-slate-100">
-            <td class="py-1.5 pl-2 sm:pl-8">Opening Balance</td>
+            <td class="py-1.5 pl-2 sm:pl-8 print:py-1">Opening Balance</td>
             <td />
-            <td class="py-1.5 text-right tabular-nums" data-rp-opening>
+            <td class="py-1.5 text-right tabular-nums print:py-1" data-rp-opening>
               {{ amount(account.opening.total) }}
             </td>
           </tr>
           <tr class="border-b border-slate-100">
-            <td class="py-1.5 pl-2 sm:pl-8">Add: Receipt During the Period</td>
+            <td class="py-1.5 pl-2 sm:pl-8 print:py-1">Add: Receipt During the Period</td>
             <td class="text-center">
               <a
                 :href="`#${noteId(account.receipts.note)}`"
@@ -69,7 +69,7 @@ const notesOf = (account: ReceiptPaymentAccount): Note[] => [
                 >{{ account.receipts.note }}</a
               >
             </td>
-            <td class="py-1.5 text-right tabular-nums" data-rp-receipts>
+            <td class="py-1.5 text-right tabular-nums print:py-1" data-rp-receipts>
               {{ amount(account.receipts.amount) }}
             </td>
           </tr>
@@ -77,7 +77,7 @@ const notesOf = (account: ReceiptPaymentAccount): Note[] => [
       </table>
 
       <div
-        class="mt-5 flex items-baseline justify-between border-b-2 border-slate-800 pb-1 text-base font-bold text-ink"
+        class="mt-5 flex items-baseline justify-between border-b-2 border-slate-800 pb-1 text-base font-bold text-ink print:mt-3"
       >
         <span>Payments</span>
         <span class="tabular-nums" data-rp-payments-total>{{
@@ -98,48 +98,64 @@ const notesOf = (account: ReceiptPaymentAccount): Note[] => [
             :class="{ 'text-muted print:hidden': head.amount === 0 }"
             data-rp-head
           >
-            <td class="py-1.5 pl-2 sm:pl-8">{{ head.label }}</td>
+            <td class="py-1.5 pl-2 sm:pl-8 print:py-1">{{ head.label }}</td>
             <td class="text-center">
               <a :href="`#${noteId(head.note)}`" class="text-primary-800 hover:underline">{{
                 head.note
               }}</a>
             </td>
-            <td class="py-1.5 text-right tabular-nums" data-amount>{{ amount(head.amount) }}</td>
+            <td class="py-1.5 text-right tabular-nums print:py-1" data-amount>
+              {{ amount(head.amount) }}
+            </td>
           </tr>
         </tbody>
       </table>
 
-      <div
-        class="mt-5 flex items-baseline justify-between border-y-2 border-slate-800 py-1.5 text-base font-bold text-ink"
-      >
-        <span>Closing Balance</span>
-        <span class="tabular-nums" data-rp-closing>{{ amount(account.closing.total) }}</span>
-      </div>
-      <dl class="mt-1 space-y-1 pl-2 text-sm sm:pl-8" data-rp-closing-places>
-        <div class="flex justify-between">
-          <dt>Cash In Hand</dt>
-          <dd class="tabular-nums" data-place="cash">{{ amount(account.closing.cash) }}</dd>
+      <!-- Printed, the closing balance and the signatures stay together: when the sheet runs
+           over one page they move on together, never the signatures alone (user, 2026-12-30). -->
+      <div class="break-inside-avoid" data-rp-sign-off>
+        <div
+          class="mt-5 flex items-baseline justify-between border-y-2 border-slate-800 py-1.5 text-base font-bold text-ink print:mt-3"
+        >
+          <span>Closing Balance</span>
+          <span class="tabular-nums" data-rp-closing>{{ amount(account.closing.total) }}</span>
         </div>
-        <div class="flex justify-between">
-          <dt>Bank</dt>
-          <dd class="tabular-nums" data-place="bank">{{ amount(account.closing.bank) }}</dd>
-        </div>
-        <div class="flex justify-between">
-          <dt>Mobile Banking</dt>
-          <dd class="tabular-nums" data-place="mobile_banking">
-            {{ amount(account.closing.mobile_banking) }}
-          </dd>
-        </div>
-      </dl>
+        <dl class="mt-1 space-y-1 pl-2 text-sm sm:pl-8" data-rp-closing-places>
+          <div class="flex justify-between">
+            <dt>Cash In Hand</dt>
+            <dd class="tabular-nums" data-place="cash">{{ amount(account.closing.cash) }}</dd>
+          </div>
+          <div class="flex justify-between">
+            <dt>Bank</dt>
+            <dd class="tabular-nums" data-place="bank">{{ amount(account.closing.bank) }}</dd>
+          </div>
+          <div class="flex justify-between">
+            <dt>Mobile Banking</dt>
+            <dd class="tabular-nums" data-place="mobile_banking">
+              {{ amount(account.closing.mobile_banking) }}
+            </dd>
+          </div>
+        </dl>
 
-      <!-- As on the sheet. -->
-      <div
-        class="mt-16 grid grid-cols-3 gap-6 text-center text-xs font-bold text-ink sm:text-sm"
-        data-rp-signatures
-      >
-        <span class="border-t border-slate-800 pt-1">Executed By</span>
-        <span class="border-t border-slate-800 pt-1">Checked By</span>
-        <span class="border-t border-slate-800 pt-1">Approved By</span>
+        <!-- Prepared, checked, then approved by the Head of Accounts & HR, the Managing Director
+           and the Chairman (user, 2026-12-30). -->
+        <div
+          class="mt-16 grid grid-cols-5 gap-3 text-center text-xs font-bold text-ink sm:gap-6 sm:text-sm"
+          data-rp-signatures
+        >
+          <span
+            v-for="line in [
+              'Prepared By',
+              'Checked By',
+              'Head of Accounts & HR',
+              'Managing Director',
+              'Chairman',
+            ]"
+            :key="line"
+            class="border-t border-slate-800 pt-1"
+            >{{ line }}</span
+          >
+        </div>
       </div>
     </div>
 

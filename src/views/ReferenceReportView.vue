@@ -29,9 +29,11 @@ import { errorMessage } from '@/lib/errors'
 import { canAccessArea } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth'
 import type { CompanySummary, ReferenceSummary, ReferenceType } from '@/types/passport'
+import { businessToday, toDisplayDate } from '@/lib/dates'
 import type {
   ReferencePlace,
   ReferenceReport,
+  ReferenceReportRow,
   ReferenceReportParams,
   ReferenceReportSortKey,
 } from '@/types/report'
@@ -246,6 +248,8 @@ const shown = shallowRef<{
   place: ReferencePlace
   title: string
   key: string
+  /** Export CSV and Print (user, 2026-12-30): the reference's name, code and RL first. */
+  printHeading: { title: string; lines: string[]; fileName: string }
 } | null>(null)
 const shownOpen = ref(false)
 
@@ -255,13 +259,29 @@ function showPassports(
   name: string,
   place: ReferencePlace,
   label: string,
+  row?: ReferenceReportRow,
 ) {
   const company = selectedCompany.value ? ` · ${selectedCompany.value.name}` : ''
+  const code = [row?.code, row?.rl_number ? `RL ${row.rl_number}` : ''].filter(Boolean).join(' · ')
+  const slug = `${row?.code || name}-${label}`.replace(/[^\w-]+/g, '-').toLowerCase()
   shown.value = {
     referenceId,
     place,
     title: `${name} — ${label}${company}`,
     key: `${referenceId ?? 'all'}-${place}-${JSON.stringify(params.value)}`,
+    printHeading: {
+      title: name,
+      lines: [
+        code,
+        [
+          selectedCompany.value ? `Company: ${selectedCompany.value.name}` : '',
+          `Passports: ${label}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ],
+      fileName: `reference-${slug}-${toDisplayDate(businessToday())}.csv`,
+    },
   }
   shownOpen.value = true
 }
@@ -514,7 +534,7 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
                       :class="numberButton"
                       :aria-label="`${row.name}: ${col.label} passports (${row[col.key]})`"
                       data-show-passports
-                      @click="showPassports(row.id, row.name, col.key, col.label)"
+                      @click="showPassports(row.id, row.name, col.key, col.label, row)"
                     >
                       {{ row[col.key] }}
                     </button>
@@ -603,6 +623,7 @@ const countTd = 'px-2 py-2 text-right tabular-nums'
       :title="shown.title"
       :fetch-page="loadShown"
       :load-key="shown.key"
+      :print-heading="shown.printHeading"
     />
   </div>
 </template>

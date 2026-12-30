@@ -94,7 +94,10 @@ export interface CompanyPassport extends Omit<PassportEntry, 'can'> {
 /** One row of GET /reports/reference-report. */
 export interface ReferenceReportRow extends CompanyCounts {
   id: number
+  /** PT-0007 */
+  code?: string | null
   name: string
+  rl_number?: string | null
   type: ReferenceType
   type_label: string
   phone: string | null

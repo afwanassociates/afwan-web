@@ -2,13 +2,14 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SearchSelect from '@/components/SearchSelect.vue'
+import StepPassportsDialog from '@/components/accounts/StepPassportsDialog.vue'
 import { fetchStepDues } from '@/api/accounts'
 import { fetchCompanyReport, fetchReportReferences } from '@/api/reports'
 import { usePageHeading } from '@/composables/usePageHeading'
 import { formatMoney } from '@/lib/accounts'
 import { countryName } from '@/lib/companyReport'
 import { errorMessage, errorStatus } from '@/lib/errors'
-import type { StepDueRow, StepDues } from '@/types/accounts'
+import type { StepDueRow, StepDues, StepKey } from '@/types/accounts'
 import type { CompanySummary, ReferenceSummary } from '@/types/passport'
 
 /**
@@ -115,6 +116,18 @@ const rate = (row: StepDueRow) => {
   const cell = step.value && row.has_steps ? row.steps[step.value.key] : null
   return !cell ? '—' : cell.rate === null ? 'varies' : money(cell.rate)
 }
+
+/** A count clicked: its passports in a window (user, 2026-12-30). */
+const listOpen = ref(false)
+const listRow = shallowRef<StepDueRow | null>(null)
+const listStep = shallowRef<{ key: StepKey; label: string } | null>(null)
+function showPassports(row: StepDueRow, key: StepKey) {
+  listRow.value = row
+  listStep.value = steps.value.find((s) => s.key === key) ?? null
+  listOpen.value = true
+}
+const countButton =
+  'rounded px-1.5 underline decoration-dotted underline-offset-4 hover:bg-primary-100 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-primary-600'
 
 function print() {
   window.print()
@@ -255,7 +268,15 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
                   data-label="Passports"
                   data-cell="qty"
                 >
-                  {{ row.steps[step.key].qty }}
+                  <button
+                    type="button"
+                    :class="countButton"
+                    :aria-label="`${row.steps[step.key].qty} passports at ${step.label}: show them`"
+                    data-show-passports
+                    @click="showPassports(row, step.key)"
+                  >
+                    {{ row.steps[step.key].qty }}
+                  </button>
                 </td>
                 <td :class="[td, 'text-right']" data-label="Rate" data-cell="rate">
                   {{ rate(row) }}
@@ -273,7 +294,17 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
                   :data-label="s.label"
                   :data-cell="`${s.key}-qty`"
                 >
-                  {{ row.steps[s.key].qty }}
+                  <button
+                    v-if="row.steps[s.key].qty"
+                    type="button"
+                    :class="countButton"
+                    :aria-label="`${row.steps[s.key].qty} passports at ${s.label}: show them`"
+                    data-show-passports
+                    @click="showPassports(row, s.key)"
+                  >
+                    {{ row.steps[s.key].qty }}
+                  </button>
+                  <template v-else>0</template>
                 </td>
               </template>
               <td :class="[td, 'text-right']" data-label="Total" data-cell="total">
@@ -337,6 +368,8 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
         </table>
       </div>
     </section>
+
+    <StepPassportsDialog v-if="listOpen" v-model:open="listOpen" :row="listRow" :step="listStep" />
   </div>
 </template>
 

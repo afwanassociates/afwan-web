@@ -128,8 +128,8 @@ describe('Summary › Receipts & Payments Account', () => {
     await open()
     expect(fetchReceiptPaymentAccount).toHaveBeenCalledWith({ from: '', to: '' })
     expect(wrapper.get('[data-preset][aria-pressed="true"]').text()).toBe('All')
-    // One date picker only: the month.
-    expect(wrapper.findAll('input').map((i) => i.attributes('type'))).toEqual(['month'])
+    // A from–to date range, not a month picker (user, 2026-12-30).
+    expect(wrapper.findAll('input').map((i) => i.attributes('type'))).toEqual(['date', 'date'])
     expect(wrapper.get('[data-rp-period]').text()).toBe('For the period 01-11-2026 – 15-11-2026')
 
     // Receipts: opening + receipts; payments by head with their note numbers, "–" for none.
@@ -152,8 +152,13 @@ describe('Summary › Receipts & Payments Account', () => {
     expect(wrapper.get('[data-place="cash"]').text()).toBe('1,00,000.00')
     expect(wrapper.get('[data-place="bank"]').text()).toBe('89,525.00')
     expect(wrapper.get('[data-rp-signatures]').text()).toMatch(
-      /Executed By\s*Checked By\s*Approved By/,
+      /Prepared By\s*Checked By\s*Head of Accounts & HR\s*Managing Director\s*Chairman/,
     )
+    // Printed, the closing balance and the signatures never part (user, 2026-12-30).
+    const signOff = wrapper.get('[data-rp-sign-off]')
+    expect(signOff.classes()).toContain('break-inside-avoid')
+    expect(signOff.find('[data-rp-closing]').exists()).toBe(true)
+    expect(signOff.find('[data-rp-signatures]').exists()).toBe(true)
 
     // The notes: Fund Received first, then each head with its entries.
     expect(wrapper.get('[data-rp-note="1"] h3').text()).toMatch(/01\s*Fund Received\s*40,000.00/)
@@ -165,11 +170,11 @@ describe('Summary › Receipts & Payments Account', () => {
     expect(wrapper.get('[data-rp-note="4"] [data-rp-entry]').text()).toContain('S.N.Z OFFICE')
   })
 
-  it('picks a whole month, by the picker or by This month / Last month', async () => {
+  it('picks This month / Last month as whole months', async () => {
     await open()
-    await wrapper.get('[data-month]').setValue('2026-11')
+    await wrapper.get('[data-preset="last_month"]').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ month: '2026-11' })
+    expect(router.currentRoute.value.query).toEqual({ from: '2026-11-01', to: '2026-11-30' })
     expect(fetchReceiptPaymentAccount).toHaveBeenLastCalledWith({
       from: '2026-11-01',
       to: '2026-11-30',
@@ -178,25 +183,48 @@ describe('Summary › Receipts & Payments Account', () => {
       'For the Month of November 2026 (01-11-2026 – 30-11-2026)',
     )
     expect(wrapper.get('[data-preset="last_month"]').attributes('aria-pressed')).toBe('true')
+    expect((wrapper.get('[data-from]').element as HTMLInputElement).value).toBe('2026-11-01')
 
     await wrapper.get('[data-preset="this_month"]').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ month: '2026-12' })
     expect(fetchReceiptPaymentAccount).toHaveBeenLastCalledWith({
       from: '2026-12-01',
       to: '2026-12-31',
     })
 
-    await wrapper.get('[data-month]').setValue('2028-02')
-    await flushPromises()
-    expect(fetchReceiptPaymentAccount).toHaveBeenLastCalledWith({
-      from: '2028-02-01',
-      to: '2028-02-29',
-    })
-
     await wrapper.get('[data-preset="all"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({})
+    expect(fetchReceiptPaymentAccount).toHaveBeenLastCalledWith({ from: '', to: '' })
+  })
+
+  it('takes any dates picked by hand, not only whole months', async () => {
+    await open()
+    await wrapper.get('[data-from]').setValue('2026-11-10')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ from: '2026-11-10' })
+    expect(fetchReceiptPaymentAccount).toHaveBeenLastCalledWith({ from: '2026-11-10', to: '' })
+    expect(wrapper.get('[data-rp-period]').text()).toBe('For the period from 10-11-2026')
+
+    await wrapper.get('[data-to]').setValue('2026-12-05')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ from: '2026-11-10', to: '2026-12-05' })
+    expect(fetchReceiptPaymentAccount).toHaveBeenLastCalledWith({
+      from: '2026-11-10',
+      to: '2026-12-05',
+    })
+    expect(wrapper.get('[data-rp-period]').text()).toBe('For the period 10-11-2026 – 05-12-2026')
+    // No button is lit for dates of one's own.
+    expect(wrapper.find('[data-preset][aria-pressed="true"]').exists()).toBe(false)
+  })
+
+  it('opens on the dates in the link', async () => {
+    await open('/receipt-payment?from=2026-11-01&to=2026-11-30')
+    expect(fetchReceiptPaymentAccount).toHaveBeenCalledWith({
+      from: '2026-11-01',
+      to: '2026-11-30',
+    })
+    expect(wrapper.get('[data-preset="last_month"]').attributes('aria-pressed')).toBe('true')
   })
 
   it('shows a load error with Try again', async () => {

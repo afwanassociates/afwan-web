@@ -60,6 +60,8 @@ import type {
   StepDues,
   StepRate,
   StepDuesParams,
+  StepKey,
+  StepPassport,
   CashSummary,
 } from '@/types/accounts'
 
@@ -693,6 +695,18 @@ export async function saveStepRates(
 export async function fetchStepDues(params: StepDuesParams = {}): Promise<StepDues> {
   const { data } = await api.get<StepDues>('/api/payment-report/steps', { params })
   return data
+}
+
+/** The passports behind one count of the step report: a reference and company's, at a step. */
+export async function fetchStepPassports(params: {
+  reference_id: number
+  company_id: number
+  step: StepKey
+}): Promise<StepPassport[]> {
+  const { data } = await api.get<{ data: StepPassport[] }>('/api/payment-report/steps/passports', {
+    params,
+  })
+  return data.data
 }
 
 /* ---------- Settling a party's passports (user, 2026-12-10) ---------- */

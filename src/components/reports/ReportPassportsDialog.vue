@@ -4,14 +4,21 @@ import BaseDialog from '@/components/staff/BaseDialog.vue'
 import LatestStatusText from '@/components/LatestStatusText.vue'
 import PerPageSelect from '@/components/PerPageSelect.vue'
 import { perPage } from '@/composables/usePerPage'
+import { useToast } from '@/composables/useToast'
+import { toDisplayDate } from '@/lib/dates'
 import { errorMessage } from '@/lib/errors'
 import { listGroups } from '@/lib/companyReport'
+import { latestStatusDisplay } from '@/lib/latestStatus'
+import { can } from '@/lib/permissions'
+import { downloadCsvRows, headingHtml, listTableHtml, printPage } from '@/lib/printList'
 import type { ReportPassports } from '@/types/report'
 
 /**
  * The passports behind one number of the Company or References report (a row's Medical
  * pending, In process, …, or a totals-row number), grouped like the returned list (by company
- * or by reference, as the API sends them) and paginated inside the dialog.
+ * or by reference, as the API sends them) and paginated inside the dialog. With `printHeading`
+ * (the References report, user 2026-12-30): Export CSV and Print of every passport behind the
+ * number, printed under the reference's name, code and RL number.
  */
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -20,7 +27,10 @@ const props = defineProps<{
   fetchPage: (params: { page: number; per_page: number }) => Promise<ReportPassports>
   /** Changes when another number is opened: reload from page 1. */
   loadKey: string
+  /** Export CSV and Print: the printed heading (name, then lines) and the CSV's file name. */
+  printHeading?: { title: string; lines: string[]; fileName: string }
 }>()
+const toast = useToast()
 
 const list = shallowRef<ReportPassports | null>(null)
 const page = ref(1)
@@ -69,6 +79,61 @@ function goTo(p: number) {
 /** Group headings (the API sorts the passports by company or by reference). */
 const groups = computed(() => listGroups(list.value))
 const th = 'py-2 pr-4 font-semibold'
+
+/* ---------- Export CSV and Print: every page, not only the one shown ---------- */
+
+const HEADINGS = ['#', 'No.', 'Name', 'Passport no', 'Reference', 'Company', 'Latest status']
+const isPreparing = ref(false)
+
+async function allRows(): Promise<string[][]> {
+  const rows: string[][] = []
+  for (let p = 1, last = 1; p <= last; p++) {
+    const result = await props.fetchPage({ page: p, per_page: 300 })
+    last = result.meta.last_page
+    for (const passport of result.data) {
+      const status = latestStatusDisplay(passport.latest_status)
+      rows.push([
+        String(rows.length + 1),
+        passport.entry_no == null ? '' : String(passport.entry_no),
+        passport.passport_name,
+        passport.passport_number,
+        passport.reference?.name ?? '',
+        passport.company?.name ?? '',
+        passport.latest_status.date
+          ? `${status.text} (${toDisplayDate(passport.latest_status.date)})`
+          : status.text,
+      ])
+    }
+  }
+  return rows
+}
+
+async function withAllRows(use: (rows: string[][]) => void) {
+  if (isPreparing.value) return
+  isPreparing.value = true
+  try {
+    use(await allRows())
+  } catch (error) {
+    toast.error(errorMessage(error, 'Could not get the passports. Please try again.'))
+  } finally {
+    isPreparing.value = false
+  }
+}
+
+const exportCsv = () =>
+  withAllRows((rows) => downloadCsvRows(props.printHeading!.fileName, HEADINGS, rows))
+
+/** Print: the reference's name, code and RL number, then the list (no summary). */
+const print = () =>
+  withAllRows((rows) => {
+    const h = props.printHeading!
+    printPage(
+      h.title,
+      headingHtml(h.title, h.lines) +
+        `<h2>Passport List (${rows.length})</h2>` +
+        listTableHtml(HEADINGS, rows),
+    )
+  })
 </script>
 
 <template>
@@ -89,6 +154,27 @@ const th = 'py-2 pr-4 font-semibold'
       </p>
 
       <div v-else :class="{ 'opacity-60 transition-opacity': isLoading }">
+        <div v-if="printHeading" class="mb-3 flex justify-end gap-2" data-list-actions>
+          <button
+            v-if="can('reports.export')"
+            type="button"
+            class="btn btn-white text-sm"
+            :disabled="isPreparing"
+            data-export
+            @click="exportCsv"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary text-sm"
+            :disabled="isPreparing"
+            data-print-list
+            @click="print"
+          >
+            Print
+          </button>
+        </div>
         <div class="max-h-[60vh] overflow-auto">
           <table class="w-full text-left text-sm">
             <thead

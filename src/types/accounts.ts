@@ -1345,6 +1345,16 @@ export interface StepDues {
   }
 }
 
+/** GET /payment-report/steps/passports: one passport behind a step count. */
+export interface StepPassport {
+  id: number
+  entry_no: number | null
+  passport_name: string
+  passport_number: string
+  reference: { id: number; code: string | null; name: string }
+  company: { id: number; name: string }
+}
+
 export interface StepDuesParams {
   reference_id?: number
   company_id?: number

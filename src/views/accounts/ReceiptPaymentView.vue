@@ -11,8 +11,9 @@ import type { ReceiptPaymentAccount } from '@/types/accounts'
 
 /**
  * Payment Report › Summary › Receipts & Payments Account (user, 2026-12-22): the accounts
- * team's monthly Receipt & Payment Account sheet. One month picker (`?month=YYYY-MM`)
- * with All / This month / Last month; All shows the real dates, first entry to last.
+ * team's Receipt & Payment Account sheet. All / This month / Last month, or any dates picked
+ * by hand (user, 2026-12-30: `?from=&to=`, not month-wise); All shows the real dates,
+ * first entry to last.
  */
 const HEADING = {
   title: 'Payment Report',
@@ -22,7 +23,8 @@ usePageHeading(() => HEADING)
 
 const route = useRoute()
 const router = useRouter()
-const monthId = useId()
+const fromId = useId()
+const toId = useId()
 
 const MONTHS = [
   'January',
@@ -44,28 +46,33 @@ const lastDayOf = (month: string) => {
   const [year, number] = month.split('-').map(Number) as [number, number]
   return `${month}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, '0')}`
 }
+const wholeMonth = (month: string) => ({ from: `${month}-01`, to: lastDayOf(month) })
+const ymd = (value: unknown) =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''
 
-/** The month shown ('YYYY-MM'), or empty for all dates. */
-const month = computed({
-  get: () => {
-    const value = route.query.month
-    return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : ''
-  },
-  set: (value: string) => {
-    router.replace({ query: /^\d{4}-\d{2}$/.test(value) ? { month: value } : {} })
-  },
-})
+/** The dates shown; both empty for all dates. */
+const range = computed(() => ({ from: ymd(route.query.from), to: ymd(route.query.to) }))
+function setRange(changes: Partial<{ from: string; to: string }>) {
+  const next = { ...range.value, ...changes }
+  const query: Record<string, string> = {}
+  if (next.from) query.from = next.from
+  if (next.to) query.to = next.to
+  router.replace({ query })
+}
+const from = computed({ get: () => range.value.from, set: (v: string) => setRange({ from: v }) })
+const to = computed({ get: () => range.value.to, set: (v: string) => setRange({ to: v }) })
 
 type Preset = 'all' | 'this_month' | 'last_month'
-const PRESETS: { value: Preset; label: string; month: () => string }[] = [
-  { value: 'all', label: 'All', month: () => '' },
-  { value: 'this_month', label: 'This month', month: thisMonth },
-  { value: 'last_month', label: 'Last month', month: lastMonth },
+const PRESETS: { value: Preset; label: string; range: () => { from: string; to: string } }[] = [
+  { value: 'all', label: 'All', range: () => ({ from: '', to: '' }) },
+  { value: 'this_month', label: 'This month', range: () => wholeMonth(thisMonth()) },
+  { value: 'last_month', label: 'Last month', range: () => wholeMonth(lastMonth()) },
 ]
-
-const range = computed(() =>
-  month.value ? { from: `${month.value}-01`, to: lastDayOf(month.value) } : { from: '', to: '' },
-)
+/** The button in use, when the dates are exactly its period; none for other dates. */
+const preset = computed<Preset | null>(() => {
+  const { from, to } = range.value
+  return PRESETS.find((p) => p.range().from === from && p.range().to === to)?.value ?? null
+})
 
 const account = shallowRef<ReceiptPaymentAccount | null>(null)
 const loadError = ref<string | null>(null)
@@ -81,18 +88,31 @@ async function load() {
     if (current === request) account.value = result
   } catch (error) {
     if (current !== request || errorStatus(error) === 401) return
-    loadError.value = errorMessage(error, 'Could not load the account. Please try again.')
+    loadError.value =
+      errorStatus(error) === 422
+        ? 'The “to” date must be on or after the “from” date.'
+        : errorMessage(error, 'Could not load the account. Please try again.')
   } finally {
     if (current === request) loading.value = false
   }
 }
-watch(() => month.value, load, { immediate: true })
+watch(() => [range.value.from, range.value.to], load, { immediate: true })
 
-/** The "For …" line: "the Month of November 2026", or, for all dates, first entry to last. */
+/**
+ * The "For …" line: "the Month of November 2026 (01-11-2026 – 30-11-2026)" for a whole month,
+ * "the period …" for other dates, and, for all dates, first entry to last.
+ */
 const period = computed(() => {
-  if (month.value)
-    // With its first and last day (user, 2026-12-23).
-    return `the Month of ${MONTHS[Number(month.value.slice(5)) - 1]} ${month.value.slice(0, 4)} (${toDisplayDate(range.value.from)} – ${toDisplayDate(range.value.to)})`
+  const { from, to } = range.value
+  if (from && to) {
+    const dates = `${toDisplayDate(from)} – ${toDisplayDate(to)}`
+    const month = from.slice(0, 7)
+    if (from === `${month}-01` && to === lastDayOf(month))
+      return `the Month of ${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)} (${dates})`
+    return from === to ? toDisplayDate(from) : `the period ${dates}`
+  }
+  if (from) return `the period from ${toDisplayDate(from)}`
+  if (to) return `the period up to ${toDisplayDate(to)}`
   const dates = account.value
     ? [account.value.receipts, ...account.value.payments.heads]
         .flatMap((n) => n.entries.map((e) => e.date))
@@ -102,6 +122,9 @@ const period = computed(() => {
     ? `the period ${toDisplayDate(dates[0]!)} – ${toDisplayDate(dates[dates.length - 1]!)}`
     : 'all dates'
 })
+
+const inputClass =
+  'block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 focus:border-primary-600'
 
 function print() {
   window.print()
@@ -128,28 +151,34 @@ function print() {
           type="button"
           class="rounded-lg px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors"
           :class="
-            month === p.month()
+            preset === p.value
               ? 'bg-primary-900 text-white shadow-sm'
               : 'text-slate-700 hover:bg-white'
           "
-          :aria-pressed="month === p.month() ? 'true' : 'false'"
+          :aria-pressed="preset === p.value ? 'true' : 'false'"
           :data-preset="p.value"
-          @click="month = p.month()"
+          @click="setRange(p.range())"
         >
           {{ p.label }}
         </button>
       </div>
       <div class="flex w-full items-center gap-2 sm:w-auto">
-        <label :for="monthId" class="text-sm font-semibold whitespace-nowrap text-slate-700"
-          >Month</label
-        >
+        <label :for="fromId" class="sr-only">From</label>
         <input
-          :id="monthId"
-          v-model.lazy="month"
-          type="month"
-          class="block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 focus:border-primary-600"
-          :class="month ? 'border-primary-700' : 'border-slate-300'"
-          data-month
+          :id="fromId"
+          v-model.lazy="from"
+          type="date"
+          :class="[inputClass, preset ? 'border-slate-300' : 'border-primary-700']"
+          data-from
+        />
+        <span class="text-sm text-muted" aria-hidden="true">to</span>
+        <label :for="toId" class="sr-only">To</label>
+        <input
+          :id="toId"
+          v-model.lazy="to"
+          type="date"
+          :class="[inputClass, preset ? 'border-slate-300' : 'border-primary-700']"
+          data-to
         />
       </div>
       <button type="button" class="btn btn-primary ml-auto text-sm" data-print @click="print">

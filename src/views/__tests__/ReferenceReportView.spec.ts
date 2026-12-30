@@ -12,6 +12,7 @@ import {
   fetchReferenceReport,
   fetchReportReferences,
 } from '@/api/reports'
+import { downloadCsvRows, printPage } from '@/lib/printList'
 import { useAuthStore } from '@/stores/auth'
 import { httpError, makeUser } from '@/test/helpers'
 import type { Role } from '@/types/auth'
@@ -25,6 +26,11 @@ vi.mock('@/api/reports', () => ({
   downloadReferencePassportsCsv: vi.fn(async () => 'reference-abdul-karim-passports.csv'),
   fetchCompanyReport: vi.fn(async () => ({ data: [] })),
   fetchReportReferences: vi.fn(async () => []),
+}))
+vi.mock('@/lib/printList', async (original) => ({
+  ...(await original<typeof import('@/lib/printList')>()),
+  downloadCsvRows: vi.fn(),
+  printPage: vi.fn(),
 }))
 vi.mock('@/api/companies', () => ({ searchCompanies: vi.fn(async () => []) }))
 vi.mock('@/api/references', () => ({ searchReferences: vi.fn(async () => []) }))
@@ -223,6 +229,58 @@ describe('Reference report', () => {
         .find('[data-reference-row="2"] [data-count="medical_pending"] [data-show-passports]')
         .exists(),
     ).toBe(false)
+  })
+
+  it('exports and prints every passport behind a number, under the reference name and RL', async () => {
+    vi.mocked(fetchReferenceReport).mockResolvedValue({
+      ...REPORT,
+      data: [row({ id: 1, code: 'PT-0001', rl_number: '1234', medical_pending: 2 })],
+      filters: { reference: null, company: { id: 5, name: 'Gulf Star', country_code: 'MY' } },
+    })
+    vi.mocked(fetchReferencePassports).mockImplementation(async (_id, params) =>
+      passportsPage(params?.page ?? 1),
+    )
+    await mountAs('accounts', '/reports/references?company_id=5')
+    await wrapper
+      .get('[data-reference-row="1"] [data-count="medical_pending"] [data-show-passports]')
+      .trigger('click')
+    await flushPromises()
+
+    // Export CSV: both pages, 300 a page, not only the one shown.
+    await wrapper.get('[data-place-passports] [data-export]').trigger('click')
+    await flushPromises()
+    expect(fetchReferencePassports).toHaveBeenCalledWith(1, {
+      page: 2,
+      per_page: 300,
+      place: 'medical_pending',
+      company_id: 5,
+    })
+    const [fileName, headings, rows] = vi.mocked(downloadCsvRows).mock.calls[0]!
+    expect(fileName).toMatch(/^reference-pt-0001-medical-slip-\d\d-\d\d-\d{4}\.csv$/)
+    expect(headings).toEqual([
+      '#',
+      'No.',
+      'Name',
+      'Passport no',
+      'Reference',
+      'Company',
+      'Latest status',
+    ])
+    expect(rows.map((r) => r.slice(0, 4))).toEqual([
+      ['1', '1', 'Passport 1', 'A0001'],
+      ['2', '2', 'Passport 2', 'A0002'],
+    ])
+
+    // Print: the reference's name, code and RL number, then the list; no summary.
+    await wrapper.get('[data-place-passports] [data-print-list]').trigger('click')
+    await flushPromises()
+    const [title, body] = vi.mocked(printPage).mock.calls[0]!
+    expect(title).toBe('Abdul Karim')
+    expect(body).toContain('<h1>Abdul Karim</h1>')
+    expect(body).toContain('PT-0001 · RL 1234')
+    expect(body).toContain('Company: Gulf Star · Passports: Medical slip')
+    expect(body).toContain('Passport List (2)')
+    expect(body).not.toContain('Account Summary')
   })
 
   it("lists every reference's passports from a totals number", async () => {
