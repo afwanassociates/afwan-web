@@ -42,7 +42,11 @@ vi.mock('@/api/agents', () => ({
   })),
 }))
 vi.mock('@/api/references', () => ({ searchReferences: vi.fn(async () => []) }))
-vi.mock('@/api/medical', () => ({ updateMedicalSlip: vi.fn(), bulkMedicalSlip: vi.fn() }))
+vi.mock('@/api/medical', () => ({
+  updateMedicalSlip: vi.fn(),
+  bulkMedicalSlip: vi.fn(),
+  fetchSlipFinalGroups: vi.fn(async () => []),
+}))
 vi.mock('@/api/medicalCenters', () => ({
   searchMedicalCenters: vi.fn(async () => []),
   createMedicalCenter: vi.fn(),
@@ -348,9 +352,10 @@ describe('Passport List ("Passport entered" only)', () => {
         .element.closest('form')!
         .dispatchEvent(new Event('submit'))
       await flushPromises()
-      expect(bulkMedicalSlip).toHaveBeenCalledWith([
-        { passport_id: 50, medical_slip_date: '2026-04-20' },
-      ])
+      expect(bulkMedicalSlip).toHaveBeenCalledWith(
+        [{ passport_id: 50, medical_slip_date: '2026-04-20' }],
+        null,
+      )
       expect(useToast().toasts.value.map((t) => t.message)).toContain(
         '1 medical slip(s) saved. Final group Karim_Overseas_Final_1 made.',
       )

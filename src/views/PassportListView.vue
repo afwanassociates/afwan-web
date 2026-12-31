@@ -337,8 +337,16 @@ const slipPassports = computed<SlipPassport[]>(() => {
 })
 
 /** Saved: they moved on to Medical → Pending and left this list. */
-function afterBulkSlip(result: { group: { id: number; name: string }; count: number }) {
-  toast.success(`${result.count} medical slip(s) saved. Final group ${result.group.name} made.`)
+function afterBulkSlip(result: {
+  group: { id: number; name: string }
+  count: number
+  added_to_existing?: boolean
+}) {
+  toast.success(
+    result.added_to_existing
+      ? `${result.count} medical slip(s) saved. Added to final group ${result.group.name}.`
+      : `${result.count} medical slip(s) saved. Final group ${result.group.name} made.`,
+  )
   undoSelected.value = new Set()
   load()
   workflow.refresh()

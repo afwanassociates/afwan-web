@@ -80,14 +80,32 @@ export async function updateMedicalSlip(
 
 /**
  * The medical slip dates of the ticked passports (user, 2026-12-27): a date per passport, one
- * processing agent's passports only. They become one new final medical group.
+ * processing agent's passports only. They become one new final medical group, or join an
+ * existing final group of that agent (finalGroupId, user 2026-12-31).
  */
 export async function bulkMedicalSlip(
   slips: { passport_id: number; medical_slip_date: string }[],
-): Promise<{ group: { id: number; name: string }; count: number }> {
-  const { data } = await api.post<{ data: { group: { id: number; name: string }; count: number } }>(
-    `${BASE}/medical-slips/bulk`,
-    { slips },
-  )
+  finalGroupId: number | null = null,
+): Promise<{ group: { id: number; name: string }; count: number; added_to_existing?: boolean }> {
+  const { data } = await api.post<{
+    data: { group: { id: number; name: string }; count: number; added_to_existing?: boolean }
+  }>(`${BASE}/medical-slips/bulk`, { slips, final_group_id: finalGroupId })
+  return data.data
+}
+
+/** A final medical group later slips can be added to (user, 2026-12-31). */
+export interface SlipFinalGroup {
+  id: number
+  name: string
+  passports_count: number
+  slip_date_from: string | null
+  slip_date_to: string | null
+}
+
+/** The final groups of the ticked passports' processing agent, newest first (none: mixed agents). */
+export async function fetchSlipFinalGroups(passportIds: number[]): Promise<SlipFinalGroup[]> {
+  const { data } = await api.get<{ data: SlipFinalGroup[] }>(`${BASE}/medical-slips/final-groups`, {
+    params: { passport_ids: passportIds },
+  })
   return data.data
 }
