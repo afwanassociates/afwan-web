@@ -6,6 +6,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
 import ReturnReasonDialog from '@/components/accounts/ReturnReasonDialog.vue'
 import PartyTransactionDialog from '@/components/accounts/PartyTransactionDialog.vue'
+import PartyLedgerGroups from '@/components/accounts/PartyLedgerGroups.vue'
 import PartyPassportsCard from '@/components/accounts/PartyPassportsCard.vue'
 import PartySettlementCard from '@/components/accounts/PartySettlementCard.vue'
 import { deletePartyTransaction, fetchPartyLedger } from '@/api/accounts'
@@ -111,7 +112,7 @@ const cards = computed(() => {
     )
   } else {
     rows.push(
-      { key: 'receivable', label: 'Receivable', value: formatMoney(p.totals.receivable) },
+      { key: 'receivable', label: 'Passport charges', value: formatMoney(p.totals.receivable) },
       { key: 'payment', label: 'Payment Received', value: formatMoney(p.totals.payment) },
       { key: 'refund', label: 'Payment Refund', value: formatMoney(p.totals.refund) },
     )
@@ -124,6 +125,18 @@ const cards = computed(() => {
       value: formatMoney(p.totals.owner_loan - p.totals.loan_bill - p.totals.loan_return),
     })
   return rows
+})
+
+/** A client's headline: what it all comes to, in plain words. */
+const headlineWords = computed(() => {
+  const b = party.value?.totals?.closing_balance ?? 0
+  if (Math.abs(b) < 0.005) return 'Settled'
+  return b > 0 ? 'Due' : 'Advance'
+})
+const headlineClass = computed(() => {
+  const b = party.value?.totals?.closing_balance ?? 0
+  if (Math.abs(b) < 0.005) return 'bg-slate-50 text-slate-800 ring-slate-300'
+  return b > 0 ? 'bg-red-50 text-red-800 ring-red-200' : 'bg-sky-50 text-sky-800 ring-sky-200'
 })
 
 /* ---------- Hand-entered lines ---------- */
@@ -207,6 +220,10 @@ const inputClass =
   'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
 const actionClass =
   'rounded-md px-2 py-1 text-sm font-semibold whitespace-nowrap hover:bg-primary-50 focus-visible:bg-primary-50'
+/** A charge for passports' steps reads "Passport charges" (user, 2026-12-31); hand-entered
+ * receivables keep their own name. */
+const lineLabel = (line: LedgerLine) =>
+  line.type === 'receivable' && !line.is_manual ? 'Passport charges' : line.type_label
 const amount = (value: number) => (value ? formatMoney(value) : '')
 </script>
 
@@ -289,7 +306,19 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
         </div>
       </div>
 
-      <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-summary>
+      <!-- A client: one plain line, what it all comes to (the groups below show how). -->
+      <p
+        v-if="!isOwner"
+        class="mt-6 flex flex-wrap items-baseline justify-between gap-3 rounded-xl px-5 py-4 ring-1"
+        :class="headlineClass"
+        data-headline
+      >
+        <span class="text-lg font-bold">{{ headlineWords }}</span>
+        <span class="text-2xl font-bold tabular-nums"
+          >৳ {{ formatMoney(Math.abs(party.totals?.closing_balance ?? 0)) }}</span
+        >
+      </p>
+      <dl v-else class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" data-summary>
         <div v-for="card in cards" :key="card.key" class="glass-card p-4" :data-card="card.key">
           <dt class="text-xs font-semibold tracking-wider text-muted uppercase">
             {{ card.label }}
@@ -328,7 +357,19 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
         </div>
         <p v-if="loadError" role="alert" class="mt-4 text-sm text-red-700">{{ loadError }}</p>
 
+        <PartyLedgerGroups
+          v-if="!isOwner"
+          class="mt-6"
+          :class="{ 'opacity-60': isLoading }"
+          :aria-busy="isLoading"
+          :ledger="ledger"
+          :party-id="party.id"
+          :from-date="range.from"
+          :can-open-payment-report="canOpenPaymentReport"
+          @return="(line) => actions.askReturn(approvalTarget(line))"
+        />
         <div
+          v-else
           class="mt-6 overflow-x-auto border-t border-stroke pt-2"
           :class="{ 'opacity-60': isLoading }"
           :aria-busy="isLoading"
@@ -364,7 +405,7 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
               <tr v-for="line in ledger.lines" :key="line.id" :data-line="line.id">
                 <td :class="[TABLE_TD, 'whitespace-nowrap']">{{ toDisplayDate(line.date) }}</td>
                 <td :class="TABLE_TD">
-                  <span class="font-medium">{{ line.type_label }}</span>
+                  <span class="font-medium">{{ lineLabel(line) }}</span>
                   <span v-if="line.note" class="block text-xs text-muted">{{ line.note }}</span>
                 </td>
                 <td :class="[TABLE_TD, 'font-mono text-xs whitespace-nowrap']">
@@ -434,7 +475,7 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
             </tfoot>
           </table>
         </div>
-        <p class="mt-3 text-xs text-muted">
+        <p v-if="isOwner" class="mt-3 text-xs text-muted">
           Dr = the {{ isOwner ? 'owner' : 'party' }} owes us · Cr = we owe the
           {{ isOwner ? 'owner' : 'party' }}.
         </p>
@@ -541,9 +582,16 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
         </div>
       </section>
 
-      <PartyPassportsCard v-if="party && !isOwner" :party-id="party.id" :version="loadCount" />
+      <!-- Not printed (user, 2026-12-31): the print is the ledger only. -->
+      <PartyPassportsCard
+        v-if="party && !isOwner"
+        class="print:hidden"
+        :party-id="party.id"
+        :version="loadCount"
+      />
       <PartySettlementCard
         v-if="party && !isOwner && can('accounts.parties')"
+        class="print:hidden"
         :party-id="party.id"
         :version="loadCount"
       />

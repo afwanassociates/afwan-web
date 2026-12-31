@@ -88,6 +88,9 @@ const rows = computed(() => {
   return key ? all.filter((row) => row.steps[key].qty > 0) : all
 })
 
+/** A row's amounts for a step: the slip charge always has them, other steps need step amounts. */
+const hasAmounts = (row: StepDueRow, key: StepKey) => row.has_steps || key === 'slip'
+
 /** Paid toward the steps done (an advance is not): what fills the step columns. */
 const paidForSteps = (row: StepDueRow) =>
   row.has_steps
@@ -97,7 +100,7 @@ const paidForSteps = (row: StepDueRow) =>
 /** The Total, Paid and Due of a row; null: no amounts for this step (no step amounts set). */
 const amounts = (row: StepDueRow) => {
   if (!step.value) return { total: row.total, paid: paidForSteps(row), due: row.due }
-  return row.has_steps ? row.steps[step.value.key] : null
+  return hasAmounts(row, step.value.key) ? row.steps[step.value.key] : null
 }
 const totals = computed(() => {
   const t = report.value!.totals
@@ -113,7 +116,7 @@ const totals = computed(() => {
 const money = (value: number) =>
   Math.abs(value) < 0.005 ? '0' : formatMoney(value).replace(/\.00$/, '')
 const rate = (row: StepDueRow) => {
-  const cell = step.value && row.has_steps ? row.steps[step.value.key] : null
+  const cell = step.value && hasAmounts(row, step.value.key) ? row.steps[step.value.key] : null
   return !cell ? '—' : cell.rate === null ? 'varies' : money(cell.rate)
 }
 
@@ -129,12 +132,17 @@ function showPassports(row: StepDueRow, key: StepKey) {
 const countButton =
   'rounded px-1.5 underline decoration-dotted underline-offset-4 hover:bg-primary-100 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-primary-600'
 
+/** Balance: negative = the party owes us (due), positive = money held (advance). */
+const balanceClass = (b: number) =>
+  b < -0.004 ? 'text-red-700' : b > 0.004 ? 'text-sky-700' : 'text-green-800'
+const balanceWord = (b: number) => (b < -0.004 ? 'due' : b > 0.004 ? 'advance' : '')
+
 function print() {
   window.print()
 }
 
-const th = 'px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase'
-const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
+const th = 'px-2.5 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap uppercase'
+const td = 'px-2.5 py-2 whitespace-nowrap tabular-nums'
 </script>
 
 <template>
@@ -239,6 +247,8 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
               <th scope="col" :class="[th, 'text-right']">Total</th>
               <th scope="col" :class="[th, 'text-right']">Paid</th>
               <th scope="col" :class="[th, 'text-right']">Due</th>
+              <th scope="col" :class="[th, 'text-right']">Received</th>
+              <th scope="col" :class="[th, 'text-right']">Balance</th>
             </tr>
           </thead>
           <tbody>
@@ -247,9 +257,10 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
               :key="`${row.reference.id}-${row.company.id}`"
               :data-row="`${row.reference.id}-${row.company.id}`"
             >
-              <td :class="td" class="wide name">
+              <td :class="td" class="wide name agent">
                 <span class="font-semibold text-ink">{{ row.reference.name }}</span>
-                <span class="ml-2 text-xs text-muted"
+                {{ ' '
+                }}<span class="text-xs whitespace-nowrap text-muted"
                   >{{ row.reference.code
                   }}<template v-if="row.reference.rl_number">
                     · RL {{ row.reference.rl_number }}</template
@@ -328,6 +339,21 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
                   >
                 </template>
               </td>
+              <!-- The reference's money with us: once, on its first row. -->
+              <td :class="[td, 'text-right']" data-label="Received" data-cell="received">
+                {{ row.balance ? money(row.balance.received) : '' }}
+              </td>
+              <td :class="[td, 'text-right']" data-label="Balance" data-cell="balance">
+                <span
+                  v-if="row.balance"
+                  class="font-bold"
+                  :class="balanceClass(row.balance.balance)"
+                  >{{ money(Math.abs(row.balance.balance)) }}
+                  <span class="text-xs font-normal">{{
+                    balanceWord(row.balance.balance)
+                  }}</span></span
+                >
+              </td>
             </tr>
           </tbody>
           <tfoot>
@@ -363,6 +389,17 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
               <td :class="[td, 'text-right text-red-700']" data-label="Due" data-total-due>
                 {{ money(totals.due) }}
               </td>
+              <td :class="[td, 'text-right']" data-label="Received" data-total-received>
+                {{ money(report.totals.received ?? 0) }}
+              </td>
+              <td :class="[td, 'text-right']" data-label="Balance" data-total-balance>
+                <span :class="balanceClass(report.totals.balance ?? 0)"
+                  >{{ money(Math.abs(report.totals.balance ?? 0)) }}
+                  <span class="text-xs font-normal">{{
+                    balanceWord(report.totals.balance ?? 0)
+                  }}</span></span
+                >
+              </td>
             </tr>
           </tfoot>
         </table>
@@ -393,6 +430,15 @@ const td = 'px-3 py-2.5 whitespace-nowrap tabular-nums'
 .step-table tfoot tr > * {
   border-top: 2px solid var(--color-primary-900);
   background: var(--color-slate-100);
+}
+
+/* Long agent names wrap (code below) so the table fits without scrolling sideways. */
+@media screen and (min-width: 1024px) {
+  .step-table .agent {
+    white-space: normal;
+    min-width: 10rem;
+    max-width: 17rem;
+  }
 }
 
 /* The table view: headings and totals pinned, sized so both are on the screen. */

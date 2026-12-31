@@ -49,11 +49,21 @@ function report(list: PaymentReportPartyReceipt[]): PaymentReport {
         paid_amount: 0,
         pending_amount: 0,
         price_total: 394000,
+        slip_total: 7400,
+        slip_count: 2,
         due: 394000,
         advance_held: 9000,
         no_price: 0,
         companies: [],
         receipts: list,
+        balance: {
+          received: 120000,
+          waiting: 2000,
+          refunded: 5000,
+          charged: 140000,
+          other: 10000,
+          balance: -35000,
+        },
       },
     ],
     summary: {
@@ -62,6 +72,8 @@ function report(list: PaymentReportPartyReceipt[]): PaymentReport {
       pending_amount: 0,
       receipt_count: list.length,
       price_total: 394000,
+      slip_total: 11100,
+      slip_count: 3,
       no_price: 0,
       due: 394000,
       due_now: 100000,
@@ -161,5 +173,21 @@ describe('PaymentReportView receipts', () => {
     expect(wrapper.get('[data-reference-advance] dd').text()).toBe('9,000.00')
     expect(wrapper.text()).not.toContain('8,379.31')
     expect(wrapper.get('[data-summary]').text()).not.toMatch(/Total due|credit for returned/)
+  })
+
+  it("shows each reference's received, refunded, cost now and balance (user, 2026-12-31)", async () => {
+    await mountView([])
+    const line = wrapper.get('[data-reference-balance]').text().replace(/\s+/g, ' ')
+    expect(line).toContain('Received ৳ 1,20,000.00')
+    expect(line).toContain('Refunded ৳ 5,000.00')
+    expect(line).toContain('Passports cost now ৳ 1,40,000.00')
+    expect(line).toContain('Other charges ৳ 10,000.00')
+    expect(line).toContain('Balance ৳ 35,000.00 due')
+  })
+
+  it('shows the MYGRAM slip charges beside the visa price (user, 2026-12-31)', async () => {
+    await mountView([])
+    expect(wrapper.get('[data-summary-slip]').text()).toBe('+ MYGRAM slip 11,100.00 (3)')
+    expect(wrapper.get('[data-reference-slip]').text()).toBe('+ MYGRAM slip 7,400.00 (2)')
   })
 })

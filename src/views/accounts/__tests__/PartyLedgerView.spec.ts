@@ -220,6 +220,39 @@ describe('PartyLedgerView', () => {
     expect(link.attributes('href')).toBe('/payment-report/passports?reference_id=5')
   })
 
+  it('shows MYGRAM slip charges in their own group and in the result (user, 2026-12-31)', async () => {
+    const slipLine = {
+      id: 14,
+      date: '2026-11-11',
+      type: 'receivable' as const,
+      type_label: 'Receivable',
+      note: 'MYGRAM slip · NSK · 2 × 3,700.00',
+      reference: '2 passports',
+      cash_receipt_id: null,
+      cash_payment_id: null,
+      passport_entry_id: 21,
+      passports: [21, 22],
+      is_manual: false,
+      step_key: 'slip',
+      debit: 7400,
+      credit: 0,
+      balance: 10400,
+      can: { update: false, delete: false, approve: false, send_back: false },
+    }
+    vi.mocked(fetchPartyLedger).mockResolvedValue(ledger({ lines: [...ledger().lines, slipLine] }))
+
+    await mountView()
+    const group = wrapper.get('[data-group="slip"]')
+    expect(group.text()).toContain('MYGRAM slip charges')
+    expect(group.get('[data-group-count]').text()).toBe('(2 slips)')
+    expect(group.get('[data-group-total]').text()).toBe('৳ 7,400.00')
+    expect(group.find('[data-line="14"]').text()).toContain('MYGRAM slip · NSK · 2 × 3,700.00')
+    expect(wrapper.find('[data-group="charges"] [data-line="14"]').exists()).toBe(false)
+    expect(wrapper.get('[data-result-slip]').text().replace(/\s+/g, ' ')).toBe(
+      'Add: MYGRAM slip charges7,400.00',
+    )
+  })
+
   it("shows the party's passports by company, without paid or unpaid per passport", async () => {
     await mountView()
 
@@ -231,18 +264,42 @@ describe('PartyLedgerView', () => {
     expect(card.find('[data-passport="12"] [data-status]').exists()).toBe(false)
   })
 
-  it('shows the party, the summary and each line with its running balance', async () => {
+  it('shows a client in plain groups: received, charges, refunds, then what it comes to (user, 2026-12-31)', async () => {
     await mountView()
 
     expect(fetchPartyLedger).toHaveBeenCalledWith(5, { from: '', to: '' })
     expect(wrapper.find('h1').text()).toContain('Karim Traders')
-    expect(wrapper.find('[data-card="receivable"]').text()).toContain('5,000.00')
-    expect(wrapper.find('[data-card="closing"]').text()).toContain('3,000.00 Dr')
-    expect(wrapper.find('[data-opening-row]').text()).toContain('1,000.00 Dr')
+    expect(wrapper.find('[data-headline]').text()).toMatch(/^Due\s*৳ 3,000\.00$/)
+    expect(wrapper.find('[data-card="closing"]').exists()).toBe(false)
+    expect(wrapper.find('[data-opening-row]').text()).toContain('Opening balance · Due')
+    expect(wrapper.find('[data-opening-row]').text()).toContain('1,000.00')
+    expect(wrapper.find('[data-ledger-groups]').text()).not.toMatch(/\b(Dr|Cr)\b/)
 
-    const manual = wrapper.find('[data-line="11"]')
+    // The hand-entered receivable goes to "Other charges"; the receipt to "Money received".
+    expect(wrapper.find('[data-group="received"] [data-group-total]').text()).toBe('৳ 3,000.00')
+    expect(wrapper.find('[data-group="charges"]').text()).toContain('None.')
+    expect(wrapper.find('[data-group="other"] [data-group-total]').text()).toBe('৳ 5,000.00')
+    expect(wrapper.find('[data-group="refunds"]').text()).toContain('None.')
+    // An account statement: money kept, then what it comes to.
+    const rows = (sel: string) =>
+      wrapper.findAll(`${sel} tr`).map((tr) => tr.findAll('td').map((td) => td.text()))
+    expect(rows('[data-result-kept]')).toEqual([
+      ['Money received', '3,000.00'],
+      ['Less: Refunds', '(0.00)'],
+      ['Money kept', '3,000.00'],
+    ])
+    expect(rows('[data-result-sum]')).toEqual([
+      ['Opening due', '1,000.00'],
+      ['Passport charges', '0.00'],
+      ['Add: Other charges', '5,000.00'],
+      ['Less: Money kept', '(3,000.00)'],
+      ['Due', '৳ 3,000.00'],
+    ])
+    expect(wrapper.find('[data-result-amount]').text()).toBe('৳ 3,000.00')
+
+    const manual = wrapper.find('[data-group="other"] [data-line="11"]')
     expect(manual.text()).toContain('02-10-2026')
-    expect(manual.text()).toContain('6,000.00 Dr')
+    expect(manual.text()).toContain('Visa processing')
     // Approved lines are locked: no edit or delete.
     expect(manual.find('[data-edit]').exists()).toBe(false)
     expect(manual.find('[data-delete]').exists()).toBe(false)
@@ -250,22 +307,18 @@ describe('PartyLedgerView', () => {
     // Refunds are cash payments, never entered on the ledger.
     expect(wrapper.find('[data-add="refund"]').exists()).toBe(false)
 
-    const fromReceipt = wrapper.find('[data-line="12"]')
+    const fromReceipt = wrapper.find('[data-group="received"] [data-line="12"]')
     expect(fromReceipt.text()).toContain('CR-2026-0001')
     expect(fromReceipt.find('[data-edit]').exists()).toBe(false)
     expect(fromReceipt.find('[data-voucher]').text()).toBe('Receipt')
     expect(wrapper.find('[data-pay]').attributes('href')).toContain('new=1&party=5')
-
-    expect(wrapper.find('[data-total-debit]').text()).toBe('5,000.00')
-    expect(wrapper.find('[data-total-credit]').text()).toBe('3,000.00')
-    expect(wrapper.find('tfoot [data-closing]').text()).toBe('3,000.00 Dr')
   })
 
   it('loads a date range from the URL', async () => {
     await mountView('/accounts/parties/5?from=2026-10-05&to=2026-10-31')
 
     expect(fetchPartyLedger).toHaveBeenCalledWith(5, { from: '2026-10-05', to: '2026-10-31' })
-    expect(wrapper.find('[data-opening-row]').text()).toContain('Balance brought forward')
+    expect(wrapper.find('[data-opening-row]').text()).toContain('Brought forward')
   })
 
   it('adds a receivable and reloads', async () => {
@@ -341,7 +394,7 @@ describe('PartyLedgerView', () => {
     expect(returned.find('[data-reason]').text()).toBe('“Wrong amount” — Head')
     expect(wrapper.find('[data-pending-line="22"] [data-voucher]').text()).toBe('Receipt')
     // Pending lines are not in the balance.
-    expect(wrapper.find('tfoot [data-closing]').text()).toBe('3,000.00 Dr')
+    expect(wrapper.find('[data-result-amount]').text()).toBe('৳ 3,000.00')
 
     await returned.find('[data-edit]').trigger('click')
     await flushPromises()

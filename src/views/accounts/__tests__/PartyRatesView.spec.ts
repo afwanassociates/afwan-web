@@ -22,6 +22,8 @@ vi.mock('@/api/accounts', () => ({
   saveReferenceRate: vi.fn(),
   fetchStepRates: vi.fn(),
   saveStepRates: vi.fn(),
+  fetchSlipCharge: vi.fn(async () => 3700),
+  saveSlipCharge: vi.fn(async (amount: number) => amount),
 }))
 vi.mock('@/api/reports', () => ({ fetchCompanyReport: vi.fn(), fetchReportReferences: vi.fn() }))
 

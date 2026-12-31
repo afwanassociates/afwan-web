@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
+import SlipChargeBox from '@/components/accounts/SlipChargeBox.vue'
 import StepRateDialog from '@/components/accounts/StepRateDialog.vue'
 import { fetchStepRates } from '@/api/accounts'
 import { formatMoney } from '@/lib/accounts'
@@ -109,6 +110,8 @@ const td = 'px-3 py-3'
         Add passport step payment
       </button>
     </div>
+
+    <SlipChargeBox class="mt-4" />
 
     <p v-if="loadError" role="alert" class="mt-4 text-sm text-red-700">{{ loadError }}</p>
     <p v-else-if="!list" class="mt-4 animate-pulse text-sm text-muted">Loading…</p>

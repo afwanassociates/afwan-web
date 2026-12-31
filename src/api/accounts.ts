@@ -55,6 +55,7 @@ import type {
   ClearanceSummary,
   MoveLinePayload,
   PartySettlement,
+  PartyBalanceWithRefundable,
   PaymentMove,
   StepAmounts,
   StepDues,
@@ -691,6 +692,20 @@ export async function saveStepRates(
   return data
 }
 
+/** The medical slip charge every reference pays per slip (user, 2026-12-31). */
+export async function fetchSlipCharge(): Promise<number> {
+  const { data } = await api.get<{ slip_charge: number }>('/api/payment-report/slip-charge')
+  return data.slip_charge
+}
+
+/** Change the medical slip charge: for slips issued from now on (old ones keep theirs). */
+export async function saveSlipCharge(amount: number): Promise<number> {
+  const { data } = await api.put<{ slip_charge: number }>('/api/payment-report/slip-charge', {
+    amount,
+  })
+  return data.slip_charge
+}
+
 /** Step payments by reference and company (user, 2026-12-10, the agent sheet). */
 export async function fetchStepDues(params: StepDuesParams = {}): Promise<StepDues> {
   const { data } = await api.get<StepDues>('/api/payment-report/steps', { params })
@@ -715,6 +730,18 @@ export async function fetchStepPassports(params: {
 export async function fetchPartySettlement(partyId: number): Promise<PartySettlement> {
   const { data } = await api.get<PartySettlement>(`${BASE}/parties/${partyId}/settlement`)
   return data
+}
+
+/** The party's balance and what may be refunded to it (minus this payment, when editing). */
+export async function fetchPartyBalance(
+  partyId: number,
+  exceptPaymentId?: number,
+): Promise<PartyBalanceWithRefundable> {
+  const { data } = await api.get<{ data: PartyBalanceWithRefundable }>(
+    `${BASE}/parties/${partyId}/balance`,
+    { params: exceptPaymentId ? { except_payment_id: exceptPaymentId } : {} },
+  )
+  return data.data
 }
 
 /** Move paid money between the party's passports (pending until approved). */

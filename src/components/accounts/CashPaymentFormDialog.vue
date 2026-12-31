@@ -6,6 +6,7 @@ import ScanFileInput from '@/components/ScanFileInput.vue'
 import { useToast } from '@/composables/useToast'
 import {
   createCashPayment,
+  fetchPartyBalance,
   fetchPartySettlement,
   removeCashPaymentBillCopy,
   searchParties,
@@ -41,6 +42,7 @@ import type {
 import type { AgentSummary } from '@/types/agents'
 import type { MalaysiaAgentSummary } from '@/types/malaysiaAgents'
 import { useExpenseTypes } from '@/composables/useExpenseTypes'
+import type { PartyBalanceWithRefundable } from '@/types/accounts'
 
 /** Partner agents only: the company never pays its Own agent. */
 const searchPartnerAgents = (q?: string) => searchAgents(q, true)
@@ -246,13 +248,26 @@ const extraOf = (p: SettlementPassport) =>
 const showRefunds = computed(
   () => payeeType.value === 'client' && paymentType.value === 'refund' && !!party.value,
 )
+/*
+ * The party's money with us, shown on a refund (user, 2026-12-31): received − refunded − what
+ * its passports cost now. Information only: a refund over it is allowed.
+ */
+const partyBalance = ref<PartyBalanceWithRefundable | null>(null)
 let refundRequest = 0
 watch(
   () => (showRefunds.value ? party.value?.id : null),
   async (partyId) => {
     const current = ++refundRequest
     refundable.value = []
+    partyBalance.value = null
     if (!partyId) return
+    fetchPartyBalance(partyId, props.payment?.id)
+      .then((b) => {
+        if (current === refundRequest) partyBalance.value = b
+      })
+      .catch(() => {
+        // Not shown (no access, or offline): the refund is saved as usual.
+      })
     try {
       const result = await fetchPartySettlement(partyId)
       if (current !== refundRequest) return
@@ -714,6 +729,37 @@ const segment = (active: boolean) =>
         </div>
       </div>
       <p class="-mt-2 text-xs text-muted" data-type-hint>{{ typeHint }}</p>
+
+      <div
+        v-if="showRefunds && partyBalance"
+        class="rounded-lg border border-stroke bg-slate-50 p-3 text-sm"
+        data-party-balance
+      >
+        <dl class="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+          <div>
+            <dt class="text-xs text-muted">Received</dt>
+            <dd class="tabular-nums">৳ {{ formatMoney(partyBalance.received) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-muted">Refunded</dt>
+            <dd class="tabular-nums">৳ {{ formatMoney(partyBalance.refunded) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-muted">Passports cost now</dt>
+            <dd class="tabular-nums">৳ {{ formatMoney(partyBalance.charged) }}</dd>
+          </div>
+          <div v-if="partyBalance.other > 0" data-other-charges>
+            <dt class="text-xs text-muted">Other charges</dt>
+            <dd class="tabular-nums">৳ {{ formatMoney(partyBalance.other) }}</dd>
+          </div>
+        </dl>
+        <p v-if="partyBalance.balance < 0" class="mt-2 text-xs text-red-700">
+          Due ৳ {{ formatMoney(-partyBalance.balance) }}. A refund will increase the due.
+        </p>
+        <p v-if="partyBalance.waiting > 0" class="mt-1 text-xs text-muted">
+          ৳ {{ formatMoney(partyBalance.waiting) }} received is waiting for approval (not counted).
+        </p>
+      </div>
 
       <fieldset
         v-if="showRefunds && refundable.length"

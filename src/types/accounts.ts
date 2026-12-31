@@ -356,6 +356,8 @@ export interface LedgerLine {
   /** The entry numbers behind a step line. */
   passports?: number[]
   is_manual: boolean
+  /** The passport step a system line charges ('slip': the MYGRAM slip charge). */
+  step_key?: string | null
   debit: number
   credit: number
   balance: number
@@ -991,6 +993,8 @@ export interface PaymentReportPassport {
   /** Returned: what it still costs (by the last step it reached), and that step. */
   return_charge?: number | null
   return_step_label?: string | null
+  /** The MYGRAM slip charge on top of its price (0: no slip). */
+  slip_charge?: number
   /** Approved payment moves (+ in, - out) and refunds for it. */
   moved_amount?: number
   refunded_amount?: number
@@ -1016,6 +1020,9 @@ export interface PaymentReportCompany {
   company_rate: number | null
   reference_rate: number | null
   price_total: number
+  /** MYGRAM slip charges on top of the price, and how many slips (user, 2026-12-31). */
+  slip_total?: number
+  slip_count?: number
   /** Passports without a price (not counted in price_total). */
   no_price: number
   /** The passports' dues added up (null when none has a price). */
@@ -1038,6 +1045,9 @@ export interface PaymentReportReference {
   paid_amount: number
   pending_amount: number
   price_total: number
+  /** MYGRAM slip charges on top of the price, and how many slips (user, 2026-12-31). */
+  slip_total?: number
+  slip_count?: number
   due: number | null
   due_now?: number | null
   no_price: number
@@ -1048,6 +1058,8 @@ export interface PaymentReportReference {
   companies: PaymentReportCompany[]
   /** The party's receipts, newest first, each with its whole amount. */
   receipts: PaymentReportPartyReceipt[]
+  /** The party's money with us (received − refunded − charged). */
+  balance?: PartyBalance | null
 }
 
 /** One receipt of a party on the payment report: its company lines added up. */
@@ -1079,6 +1091,9 @@ export interface PaymentReport {
     pending_amount: number
     receipt_count: number
     price_total: number
+    /** MYGRAM slip charges on top of the price, and how many slips (user, 2026-12-31). */
+    slip_total?: number
+    slip_count?: number
     no_price: number
     due: number | null
     /** Received but not owed yet (steps to do, returned passports, advances). */
@@ -1268,6 +1283,25 @@ export interface ClearanceDetail extends Omit<ClearanceSummary, 'passports'> {
   })[]
 }
 
+/**
+ * A party's money with us (user, 2026-12-31): approved receipts − refunds − what its passports
+ * cost now (steps done). Positive = advance, negative = due.
+ */
+export interface PartyBalance {
+  received: number
+  waiting: number
+  refunded: number
+  charged: number
+  /** Charges entered by hand on the ledger (Add receivable), approved. */
+  other: number
+  balance: number
+}
+
+/** GET /parties/{id}/balance */
+export interface PartyBalanceWithRefundable extends PartyBalance {
+  refundable: number
+}
+
 /** GET /parties/{id}/settlement */
 export interface PartySettlement {
   passports: SettlementPassport[]
@@ -1285,7 +1319,8 @@ export interface MoveLinePayload {
 
 /* ---------- Step payments by reference and company (user, 2026-12-10, the agent sheet) ---------- */
 
-export type StepKey = 'medical' | 'calling' | 'visa' | 'flight'
+/** 'slip': the medical slip charge (user, 2026-12-31), before Fit. */
+export type StepKey = 'slip' | 'medical' | 'calling' | 'visa' | 'flight'
 
 export interface StepDueCell {
   /** Passports that have done the step. */
@@ -1310,6 +1345,8 @@ export interface StepDueRow {
   waiting: number
   due: number
   ahead: number
+  /** The reference's money with us: on its first row only, null on the others. */
+  balance?: PartyBalance | null
 }
 
 export interface PaymentSummaryRow {
@@ -1342,6 +1379,9 @@ export interface StepDues {
     waiting: number
     due: number
     ahead: number
+    /** Received (approved) and balance, each reference counted once. */
+    received?: number
+    balance?: number
   }
 }
 

@@ -371,6 +371,13 @@ usePageHeading(() => HEADING)
         <dd class="mt-0.5 text-xl font-bold break-words text-ink tabular-nums" data-summary-price>
           {{ summary ? formatMoney(summary.price_total) : '–' }}
         </dd>
+        <dd
+          v-if="summary?.slip_total"
+          class="text-xs font-semibold text-violet-800 tabular-nums"
+          data-summary-slip
+        >
+          + MYGRAM slip {{ formatMoney(summary.slip_total) }} ({{ summary.slip_count }})
+        </dd>
       </div>
       <div
         class="relative rounded-xl border border-l-4 bg-white py-3 pr-4 pl-[4.5rem] shadow-sm border-green-200 border-l-green-600"
@@ -640,7 +647,12 @@ usePageHeading(() => HEADING)
                     <div
                       class="h-1.5 w-28 overflow-hidden rounded-full bg-slate-200"
                       role="progressbar"
-                      :aria-valuenow="receivedPercent(group.paid_amount, group.price_total)"
+                      :aria-valuenow="
+                        receivedPercent(
+                          group.paid_amount,
+                          group.price_total + (group.slip_total ?? 0),
+                        )
+                      "
                       aria-valuemin="0"
                       aria-valuemax="100"
                       aria-label="Received share of the visa price"
@@ -648,12 +660,17 @@ usePageHeading(() => HEADING)
                       <div
                         class="h-full rounded-full bg-green-500"
                         :style="{
-                          width: `${receivedPercent(group.paid_amount, group.price_total)}%`,
+                          width: `${receivedPercent(group.paid_amount, group.price_total + (group.slip_total ?? 0))}%`,
                         }"
                       ></div>
                     </div>
                     <span class="text-xs font-semibold text-green-700 tabular-nums">
-                      {{ receivedPercent(group.paid_amount, group.price_total) }}% received
+                      {{
+                        receivedPercent(
+                          group.paid_amount,
+                          group.price_total + (group.slip_total ?? 0),
+                        )
+                      }}% received
                     </span>
                   </div>
                 </div>
@@ -678,6 +695,13 @@ usePageHeading(() => HEADING)
                     <dt class="text-xs font-medium text-muted">Visa price</dt>
                     <dd class="font-semibold text-ink tabular-nums">
                       {{ formatMoney(group.price_total) }}
+                    </dd>
+                    <dd
+                      v-if="group.slip_total"
+                      class="text-xs font-semibold text-violet-800 tabular-nums"
+                      data-reference-slip
+                    >
+                      + MYGRAM slip {{ formatMoney(group.slip_total) }} ({{ group.slip_count }})
                     </dd>
                   </div>
                   <div class="rounded-lg bg-green-50 px-3 py-2 ring-1 ring-green-200">
@@ -715,6 +739,31 @@ usePageHeading(() => HEADING)
                   </div>
                 </dl>
               </div>
+              <!-- The party's money with us: received − refunded − what its passports cost now. -->
+              <p
+                v-if="group.balance"
+                class="flex flex-wrap gap-x-3 gap-y-1 border-t border-stroke px-4 py-2 text-xs text-muted tabular-nums sm:px-5"
+                data-reference-balance
+              >
+                <span>Received ৳ {{ formatMoney(group.balance.received) }}</span>
+                <span>· Refunded ৳ {{ formatMoney(group.balance.refunded) }}</span>
+                <span>· Passports cost now ৳ {{ formatMoney(group.balance.charged) }}</span>
+                <span v-if="group.balance.other > 0"
+                  >· Other charges ৳ {{ formatMoney(group.balance.other) }}</span
+                >
+                <span
+                  class="font-semibold"
+                  :class="group.balance.balance < -0.004 ? 'text-red-700' : 'text-emerald-800'"
+                  >· Balance ৳ {{ formatMoney(Math.abs(group.balance.balance)) }}
+                  {{
+                    group.balance.balance < -0.004
+                      ? 'due'
+                      : group.balance.balance > 0.004
+                        ? 'advance'
+                        : ''
+                  }}</span
+                >
+              </p>
 
               <!-- Show / hide the passport details (the companies table) -->
               <button
@@ -805,6 +854,13 @@ usePageHeading(() => HEADING)
                         </td>
                         <td :class="[td, 'text-right tabular-nums whitespace-nowrap']">
                           {{ formatMoney(c.price_total) }}
+                          <span
+                            v-if="c.slip_total"
+                            class="block text-xs font-semibold text-violet-800"
+                            data-company-slip
+                          >
+                            + MYGRAM slip {{ formatMoney(c.slip_total) }} ({{ c.slip_count }})
+                          </span>
                           <span v-if="c.no_price" class="block text-xs text-amber-700">
                             {{ c.no_price }} without visa price
                           </span>
@@ -910,6 +966,12 @@ usePageHeading(() => HEADING)
                                     </template>
                                     <span v-else class="text-xs font-semibold text-amber-700"
                                       >No visa price</span
+                                    >
+                                    <span
+                                      v-if="p.slip_charge"
+                                      class="block text-xs font-semibold text-violet-800 tabular-nums"
+                                      data-passport-slip
+                                      >+ MYGRAM slip {{ formatMoney(p.slip_charge) }}</span
                                     >
                                   </td>
                                 </tr>

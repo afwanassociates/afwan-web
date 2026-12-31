@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { ref } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 import CashPaymentFormDialog from '../CashPaymentFormDialog.vue'
 import {
   createCashPayment,
+  fetchPartyBalance,
   fetchPartySettlement,
   removeCashPaymentBillCopy,
   searchParties,
@@ -43,6 +45,7 @@ vi.mock('@/api/accounts', () => ({
   createCashPayment: vi.fn(),
   updateCashPayment: vi.fn(),
   fetchPartySettlement: vi.fn(),
+  fetchPartyBalance: vi.fn(),
   uploadCashPaymentBillCopy: vi.fn(),
   removeCashPaymentBillCopy: vi.fn(),
 }))
@@ -165,6 +168,16 @@ async function choosePayee(name: string) {
 const radioLabels = () => wrapper.findAll('[data-field="payment_type"] label').map((l) => l.text())
 
 beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.mocked(fetchPartyBalance).mockResolvedValue({
+    received: 100000,
+    waiting: 0,
+    refunded: 0,
+    charged: 0,
+    other: 0,
+    balance: 100000,
+    refundable: 100000,
+  })
   vi.mocked(searchParties).mockImplementation(async (type) =>
     type === 'owner' ? [OWNER] : [party()],
   )
@@ -232,6 +245,59 @@ describe('CashPaymentFormDialog', () => {
       }),
     )
     expect(wrapper.emitted('saved')?.[0]).toEqual([payment(), true])
+  })
+
+  it("shows the party's balance on a refund, information only (user, 2026-12-31)", async () => {
+    vi.mocked(fetchPartyBalance).mockResolvedValue({
+      received: 80000,
+      waiting: 5000,
+      refunded: 10000,
+      charged: 40000,
+      other: 0,
+      balance: 30000,
+      refundable: 30000,
+    })
+    await mountDialog()
+    await choosePayee('Karim Traders')
+    expect(fetchPartyBalance).toHaveBeenCalledWith(7, undefined)
+    const box = wrapper.get('[data-party-balance]').text()
+    expect(box).toContain('80,000.00')
+    expect(box).toContain('40,000.00')
+    expect(box).not.toContain('Available to refund')
+    expect(wrapper.find('[data-other-charges]').exists()).toBe(false)
+    expect(box).toContain('5,000.00 received is waiting')
+
+    // More than the balance is still saved.
+    await wrapper.find('[data-method="cash"]').trigger('click')
+    await fillReceiver()
+    await wrapper.find('[data-field="amount"] input').setValue('30,001')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenCalledWith(expect.objectContaining({ amount: 30001 }))
+  })
+
+  it('warns when the party has a due, and still refunds', async () => {
+    vi.mocked(fetchPartyBalance).mockResolvedValue({
+      received: 0,
+      waiting: 0,
+      refunded: 0,
+      charged: 15000,
+      other: 5000,
+      balance: -20000,
+      refundable: 0,
+    })
+    await mountDialog()
+    await choosePayee('Karim Traders')
+    expect(wrapper.get('[data-party-balance]').text()).toContain(
+      'Due ৳ 20,000.00. A refund will increase the due.',
+    )
+    expect(wrapper.get('[data-other-charges]').text()).toContain('5,000.00')
+    await wrapper.find('[data-method="cash"]').trigger('click')
+    await fillReceiver()
+    await wrapper.find('[data-field="amount"] input').setValue('1,000')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(createCashPayment).toHaveBeenCalledWith(expect.objectContaining({ amount: 1000 }))
   })
 
   it('names the returned passports a refund pays back, up to their extra money', async () => {

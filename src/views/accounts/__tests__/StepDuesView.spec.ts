@@ -25,6 +25,7 @@ const cell = (qty: number, rate: number | null, total: number, paid: number): St
 /** Row 4 of the agent sheet: AL DUHARY, 5 fit, 5 at calling, paid 5,00,000 + 4,50,100. */
 const REPORT: StepDues = {
   steps: [
+    { key: 'slip', label: 'MYGRAM slip' },
     { key: 'medical', label: 'Fit' },
     { key: 'calling', label: 'Calling' },
     { key: 'visa', label: 'Visa' },
@@ -37,6 +38,7 @@ const REPORT: StepDues = {
       has_steps: true,
       passports: 5,
       steps: {
+        slip: cell(0, null, 0, 0),
         medical: cell(5, 100000, 500000, 500000),
         calling: cell(5, 150000, 750000, 450100),
         visa: cell(0, 300000, 0, 0),
@@ -47,6 +49,14 @@ const REPORT: StepDues = {
       waiting: 0,
       due: 299900,
       ahead: 0,
+      balance: {
+        received: 1000000,
+        waiting: 0,
+        refunded: 50000,
+        charged: 1250000,
+        other: 0,
+        balance: -300000,
+      },
     },
     {
       reference: { id: 5, code: 'PT-0005', name: 'RATAN BHAIRAB', rl_number: null },
@@ -54,6 +64,7 @@ const REPORT: StepDues = {
       has_steps: false,
       passports: 2,
       steps: {
+        slip: cell(2, 3700, 7400, 0),
         medical: cell(2, null, 0, 0),
         calling: cell(0, null, 0, 0),
         visa: cell(0, null, 0, 0),
@@ -64,10 +75,12 @@ const REPORT: StepDues = {
       waiting: 20000,
       due: 580000,
       ahead: 0,
+      balance: null,
     },
   ],
   totals: {
     steps: {
+      slip: { qty: 2, total: 7400, paid: 0, due: 7400 },
       medical: { qty: 7, total: 500000, paid: 500000, due: 0 },
       calling: { qty: 5, total: 750000, paid: 450100, due: 299900 },
       visa: { qty: 0, total: 0, paid: 0, due: 0 },
@@ -78,6 +91,8 @@ const REPORT: StepDues = {
     waiting: 20000,
     due: 879900,
     ahead: 0,
+    received: 1000000,
+    balance: -300000,
   },
 }
 
@@ -110,6 +125,7 @@ describe('StepDuesView', () => {
     expect(fetchStepDues).toHaveBeenCalledWith({ reference_id: undefined, company_id: undefined })
     expect(wrapper.findAll('[data-step]').map((b) => b.text())).toEqual([
       'All',
+      'MYGRAM slip 2',
       'Fit 7',
       'Calling 5',
       'Visa 0',
@@ -118,6 +134,7 @@ describe('StepDuesView', () => {
     expect(heads()).toEqual([
       'Agent',
       'Company',
+      'MYGRAM slip',
       'Fit',
       'Calling',
       'Visa',
@@ -125,10 +142,13 @@ describe('StepDuesView', () => {
       'Total',
       'Paid',
       'Due',
+      'Received',
+      'Balance',
     ])
     expect(cells('7-1').get('[data-company]').text()).toBe('LNN TRADE WIND HDN/BHD')
     expect(value('7-1', 'medical-qty')).toBe('5')
     expect(value('7-1', 'visa-qty')).toBe('0')
+    expect(value('5-1', 'slip-qty')).toBe('2')
     expect(value('7-1', 'total')).toBe('12,50,000')
     expect(value('7-1', 'paid')).toBe('9,50,100')
     expect(value('7-1', 'due')).toBe('2,99,900')
@@ -137,11 +157,30 @@ describe('StepDuesView', () => {
     expect(wrapper.get('[data-total-due]').text()).toBe('8,79,900')
   })
 
+  it("shows the reference's received and balance once, on its first row (user, 2026-12-31)", () => {
+    expect(value('7-1', 'received')).toBe('10,00,000')
+    expect(value('7-1', 'balance')).toBe('3,00,000 due')
+    expect(value('5-1', 'received')).toBe('')
+    expect(value('5-1', 'balance')).toBe('')
+    expect(wrapper.get('[data-total-received]').text()).toBe('10,00,000')
+    expect(wrapper.get('[data-total-balance]').text()).toBe('3,00,000 due')
+  })
+
   it('shows one step with its rate and its own totals', async () => {
     await wrapper.get('[data-step="calling"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-step="calling"]').attributes('aria-pressed')).toBe('true')
-    expect(heads()).toEqual(['Agent', 'Company', 'Passports', 'Rate', 'Total', 'Paid', 'Due'])
+    expect(heads()).toEqual([
+      'Agent',
+      'Company',
+      'Passports',
+      'Rate',
+      'Total',
+      'Paid',
+      'Due',
+      'Received',
+      'Balance',
+    ])
     // Only who reached it.
     expect(wrapper.findAll('[data-row]')).toHaveLength(1)
     expect(['qty', 'rate', 'total', 'paid', 'due'].map((k) => value('7-1', k))).toEqual([
@@ -288,5 +327,15 @@ describe('StepDuesView', () => {
     expect(box.attributes('tabindex')).toBe('0')
     expect(box.find('thead').exists()).toBe(true)
     expect(box.find('tfoot [data-total-due]').exists()).toBe(true)
+  })
+
+  it('shows the slip charge even for a party without step amounts (user, 2026-12-31)', async () => {
+    await wrapper.get('[data-step="slip"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-row="7-1"]').exists()).toBe(false)
+    expect(value('5-1', 'qty')).toBe('2')
+    expect(value('5-1', 'rate')).toBe('3,700')
+    expect(value('5-1', 'total')).toBe('7,400')
+    expect(value('5-1', 'due')).toContain('7,400')
   })
 })
