@@ -223,6 +223,23 @@ export const SCAN_OVERSHARP = 2500
  * Softens an over-sharpened scan: a small [1 2 1] blur, twice (about a 1 px Gaussian).
  * Done by hand, not with canvas `filter`, so it works in every browser.
  */
+/** A black-and-white copy: dark print stays, coloured background patterns go. */
+function blackAndWhite(source: HTMLCanvasElement): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = source.width
+  canvas.height = source.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(source, 0, 0)
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const d = image.data
+  for (let i = 0; i < d.length; i += 4) {
+    const grey = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!
+    d[i] = d[i + 1] = d[i + 2] = grey < 120 ? 0 : 255
+  }
+  ctx.putImageData(image, 0, 0)
+  return canvas
+}
+
 function soften(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const { width, height } = canvas
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
@@ -416,6 +433,28 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
   // Unclear scans are refused before any reading: OCR on them gives wrong values.
   const sharpness = scanSharpness(canvas)
   if (sharpness < SCAN_SHARPNESS_MIN) return { formatError: SCAN_UNCLEAR, fields: {}, unsure: [] }
+  const first = await readCanvas(canvas, sharpness)
+  if (!first.formatError || canvas.width >= RETRY_WIDTH) return first
+  // A small scan's print can be too small to read (user, 2027-01-01: NOYON HOSSAIN's scan,
+  // 1131 px wide): read it again enlarged. A scan that reads the first time is unchanged.
+  const second = await readCanvas(enlarged(canvas, RETRY_WIDTH), sharpness)
+  return second.formatError ? first : second
+}
+
+/** A small scan that fails is read again at this width. */
+const RETRY_WIDTH = 2000
+
+function enlarged(source: HTMLCanvasElement, width: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = Math.round((source.height * width) / source.width)
+  const ctx = canvas.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+async function readCanvas(canvas: HTMLCanvasElement, sharpness: number): Promise<ScanReadResult> {
   // Staff see the scan as it is; only the OCR copy is softened.
   let shown = canvas
   if (sharpness > SCAN_OVERSHARP) {
@@ -436,13 +475,44 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
     preserve_interword_spaces: '0',
   })
   const { data: page } = await worker.recognize(canvas, {}, { blocks: true, text: true })
-  const lines = linesOf(page)
+  let lines = linesOf(page)
 
   // The MRZ: the lowest line that looks like line 2, with line 1 just above it.
-  let line2Index = -1
-  lines.forEach((l, i) => {
-    if (looksLikeMrzLine2(cleanMrzLine(l.text))) line2Index = i
-  })
+  const lowestLine2 = (all: Line[]) => {
+    let index = -1
+    all.forEach((l, i) => {
+      if (looksLikeMrzLine2(cleanMrzLine(l.text))) index = i
+    })
+    return index
+  }
+  let line2Index = lowestLine2(lines)
+  if (line2Index < 0) {
+    // A photo page with a strong coloured pattern can be skipped whole (user, 2027-01-01:
+    // NOYON HOSSAIN's scan). Read a black-and-white copy, where only the print is left, and
+    // take its two code lines; the rest stays as read in colour.
+    const { data: bwPage } = await worker.recognize(
+      blackAndWhite(canvas),
+      {},
+      {
+        blocks: true,
+        text: true,
+      },
+    )
+    const bwLines = linesOf(bwPage)
+    const bw2 = lowestLine2(bwLines)
+    if (bw2 >= 0) {
+      const bw1 = bwLines
+        .slice(0, bw2)
+        .reverse()
+        .find((l) => looksLikeMrzLine1(cleanMrzLine(l.text)))
+      const code = [bw1, bwLines[bw2]!].filter((l): l is Line => l !== undefined)
+      const codeTop = code[0]!.bbox.y0
+      lines = [...lines.filter((l) => l.bbox.y1 < codeTop), ...code].sort(
+        (a, b) => a.bbox.y0 - b.bbox.y0,
+      )
+      line2Index = lowestLine2(lines)
+    }
+  }
   const line2 = lines[line2Index]
   if (!line2) {
     return {
@@ -478,7 +548,12 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
   const mother = label(/^moth?er/i)
   const labelled = lines.some(
     (l) =>
-      l.bbox.y1 < mrzTop && /personal\s*data|perma?nent\s*addr|emergency\s*contact/i.test(l.text),
+      l.bbox.y1 < mrzTop &&
+      // OCR misreads the labels on a patterned page ("Porimanent Address", user 2027-01-02):
+      // any label of the personal data page will do.
+      /personal\s*data|p[a-z]{1,5}nent\s*addr|emergency|addr?ess\s*[:;]|telephone|relationship/i.test(
+        l.text,
+      ),
   )
   if (!father && !mother && !labelled) {
     return {
@@ -765,9 +840,30 @@ export async function readPassportScan(file: File): Promise<ScanReadResult> {
         ['mother_name', fields.mother_name],
         ['permanent_address', fields.permanent_address],
       ]
+      // Not read on the page either (a strong pattern; user, 2027-01-02): the personal data
+      // page's layout is fixed too, each row at the same place above the MRZ, in MRZ widths.
+      const fixedRows: Record<string, [number, number]> = {
+        passport_name: [-1.268, -1.214],
+        father_name: [-1.226, -1.176],
+        mother_name: [-1.192, -1.142],
+        permanent_address: [-1.135, -1.035],
+      }
       for (const [key, value] of values) {
-        const line = value ? lineOf(value) : undefined
+        if (!value) continue
+        const line = lineOf(value)
         if (line) crops[key] = crop(around(line))
+        else {
+          const [y0, y1] = fixedRows[key]!
+          crops[key] = crop(
+            clampRect(
+              shown,
+              mrzLeft + mrzWidth * 0.25,
+              mrzTop + mrzWidth * y0,
+              Math.min(personalRight, mrzLeft + mrzWidth * 0.82),
+              mrzTop + mrzWidth * y1,
+            ),
+          )
+        }
       }
     }
     // The photo page's printed values. Its print is too faint under the security pattern

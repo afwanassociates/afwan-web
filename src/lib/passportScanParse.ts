@@ -327,8 +327,17 @@ export function parsePersonalPage(text: string): PersonalPage {
     // "KISHOREGANJ"), or mid-phrase ("…NARAYANGANJ" / "SADAR - 1400, NARAYANGANJ"). OCR
     // may put a blank line between; a line not after a comma must follow directly.
     const parts = [addressValue(address.value)]
+    // A line ending "… VATIAPARA -" goes on: the post code is on the next line
+    // ("8130, GOPALGANJ", user 2027-01-02); the dash is kept between them.
+    let dash = /-\s*$/.test(beforeGap(address.value))
     let blank = false
-    for (const line of lines.slice(address.index + 1)) {
+    for (const raw of lines.slice(address.index + 1)) {
+      // Marks at the page edge come before a wide gap ("jee      8130, GOPALGANJ", user
+      // 2027-01-02): drop them.
+      let line = raw
+      // Only junk (small letters or marks): address print is capitals and digits.
+      const junk = /^(?=\S*[a-z'’:;|()[\]{}~`])\S{1,5}\s{3,}(?=\S)/
+      while (junk.test(line)) line = line.replace(junk, '')
       if (!line) {
         blank = true
         continue
@@ -338,13 +347,15 @@ export function parsePersonalPage(text: string): PersonalPage {
       // A Bangladeshi address ends "… - 7870, FARIDPUR" (post code, district): once it does,
       // what follows is the next label misread ("LRN.", user 2026-12-30), not the address.
       if (/\d{4}\s*[,.]\s*[A-Z][A-Z .'-]*[A-Z]$/.test(parts.join(' '))) break
-      if (!parts[parts.length - 1]!.endsWith(',') && blank) break
+      if (!parts[parts.length - 1]!.endsWith(',') && !dash && blank) break
       const more = addressValue(line)
       // Address print is capitals: a line of mostly small letters is OCR noise.
       const letters = beforeGap(line).replace(/[^A-Za-z]/g, '')
       if (letters.replace(/[A-Z]/g, '').length > letters.length / 3) break
       if (!/[A-Z]{2}/.test(more)) continue
+      if (dash) parts[parts.length - 1] += ' -'
       parts.push(more)
+      dash = /-\s*$/.test(beforeGap(line))
       blank = false
     }
     // Lines join with a space: "…CHATOL - 2331," + "KISHOREGANJ", and a phrase split

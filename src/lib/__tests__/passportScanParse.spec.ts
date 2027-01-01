@@ -400,4 +400,21 @@ describe('real scans (3): RAHIM SHEIKH, the same passport as JPG and PDF (user, 
       editDistance('KRAHIMSHEIKH', 'RAHMSHEIKH'),
     )
   })
+
+  it('keeps an address going after a line ending in a dash (user, 2027-01-02)', () => {
+    const page = parsePersonalPage(
+      [
+        'Name: SHRABON ISLAM',
+        "Father's Name: MD HALIM SHEIKH",
+        "Mother's Name: ASIA BEGUM",
+        'Permanent Address: BARASHUR, WORD NO - 08, KASHIANI, VATIAPARA -',
+        '',
+        'bE        j      8130, GOPALGANJ',
+        'Emergency Contact:',
+      ].join('\n'),
+    )
+    expect(page.permanentAddress).toBe(
+      'BARASHUR, WORD NO - 08, KASHIANI, VATIAPARA - 8130, GOPALGANJ',
+    )
+  })
 })
