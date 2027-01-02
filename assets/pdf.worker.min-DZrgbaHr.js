@@ -1,0 +1,1 @@
+function e(e){return new Worker(`/assets/pdf.worker.min-Dr4d8d90.js`,{name:e?.name})}export{e as default};
