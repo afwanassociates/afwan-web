@@ -1,0 +1,1 @@
+import{t as e}from"./errors-eRuYWDjR.js";import{Ht as t}from"./index-CT_MA1Bb.js";async function n(n,r=t){let i=window.open(``,`_blank`);try{let e=await r(n),t=URL.createObjectURL(e);return i?i.location.href=t:window.location.href=t,setTimeout(()=>URL.revokeObjectURL(t),6e4),null}catch(t){return i?.close(),e(t,`Could not open the bill copy. Please try again.`)}}export{n as t};
