@@ -253,6 +253,55 @@ describe('PartyLedgerView', () => {
     )
   })
 
+  it('counts passport charges (passport × step), not lines; prints without the browser header (user, 2027-01-02)', async () => {
+    const charge = (id: number, note: string, passports: number[], debit: number) => ({
+      id,
+      date: '2026-11-11',
+      type: 'receivable' as const,
+      type_label: 'Receivable',
+      note,
+      reference: `${passports.length} passports`,
+      cash_receipt_id: null,
+      cash_payment_id: null,
+      passport_entry_id: passports[0]!,
+      passports,
+      is_manual: false,
+      step_key: 'medical',
+      debit,
+      credit: 0,
+      balance: 0,
+      can: { update: false, delete: false, approve: false, send_back: false },
+    })
+    vi.mocked(fetchPartyLedger).mockResolvedValue(
+      ledger({
+        lines: [
+          ...ledger().lines,
+          charge(21, 'Fit · NSK · 2 × 1,00,000.00', [101, 102], 200000),
+          charge(22, 'Calling · NSK · 2 × 1,50,000.00', [101, 102], 300000),
+          charge(23, 'Fit · NSK · 1 × 1,00,000.00', [103], 100000),
+        ],
+      }),
+    )
+
+    await mountView()
+    expect(wrapper.get('[data-group="charges"] [data-group-count]').text()).toBe(
+      '(5 passport charges)',
+    )
+    expect(wrapper.findAll('[data-ledger-signatures] p').map((p) => p.text())).toEqual([
+      'Prepared by',
+      'Accounts',
+      'Accounts Head & HR',
+      'Receiver',
+    ])
+
+    expect(wrapper.get('[data-print-title]').text()).toBe('Party Ledger')
+    expect(wrapper.get('[data-print-letterhead]').text()).toContain('Date:')
+    window.dispatchEvent(new Event('beforeprint'))
+    expect(document.head.innerHTML).toContain('@page { size: A4 portrait; margin: 0 }')
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.head.innerHTML).not.toContain('margin: 0 }')
+  })
+
   it("shows the party's passports by company, without paid or unpaid per passport", async () => {
     await mountView()
 

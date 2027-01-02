@@ -19,6 +19,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ return: [line: LedgerLine] }>()
 
+const SIGNATURES = ['Prepared by', 'Accounts', 'Accounts Head & HR', 'Receiver']
+
 type GroupKey = 'received' | 'charges' | 'slip' | 'other' | 'refunds'
 interface Group {
   key: GroupKey
@@ -104,6 +106,17 @@ const totalOf = (key: GroupKey) => groups.value.find((g) => g.key === key)?.tota
 const hasOther = computed(() => groups.value.some((g) => g.key === 'other'))
 const hasSlip = computed(() => groups.value.some((g) => g.key === 'slip'))
 /** How many slips: each line can stand for several passports of one day. */
+/** Passport charges: one per passport and step done, as the lines add up (user, 2027-01-02). */
+const chargeCount = (g: Group) =>
+  g.lines.reduce((n, l) => n + Math.max(1, l.passports?.length ?? 0), 0)
+const countText = (g: Group) => {
+  if (g.key === 'slip') return `${slipCount(g)} slips`
+  if (g.key === 'charges') {
+    const n = chargeCount(g)
+    return `${n} passport ${n === 1 ? 'charge' : 'charges'}`
+  }
+  return String(g.lines.length)
+}
 const slipCount = (g: Group) =>
   g.lines.reduce((n, l) => n + Math.max(1, l.passports?.length ?? 0), 0)
 const kept = computed(
@@ -147,17 +160,17 @@ const actionClass =
     <section
       v-for="g in groups"
       :key="g.key"
-      class="break-inside-avoid rounded-lg ring-1 ring-stroke"
+      class="rounded-lg ring-1 ring-stroke"
       :data-group="g.key"
     >
       <header
-        class="flex items-baseline justify-between gap-4 rounded-t-lg bg-slate-50 px-4 py-2.5"
+        class="flex break-after-avoid items-baseline justify-between gap-4 rounded-t-lg bg-slate-50 px-4 py-2.5"
       >
         <div>
           <h3 class="font-bold text-primary-900">
             {{ g.title }}
             <span class="text-sm font-normal text-muted" data-group-count
-              >({{ g.key === 'slip' ? `${slipCount(g)} slips` : g.lines.length }})</span
+              >({{ countText(g) }})</span
             >
           </h3>
           <p class="text-xs text-muted">{{ g.hint }}</p>
@@ -175,7 +188,7 @@ const actionClass =
         <li
           v-for="line in g.lines"
           :key="line.id"
-          class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm"
+          class="flex break-inside-avoid flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm"
           :data-line="line.id"
         >
           <span class="w-24 shrink-0 whitespace-nowrap text-muted">{{
@@ -229,54 +242,70 @@ const actionClass =
       </ul>
     </section>
 
-    <!-- What it comes to: an account statement, amounts lined up (user, 2026-12-31). -->
-    <table class="ml-auto w-full max-w-md break-inside-avoid text-sm tabular-nums" data-result>
-      <tbody data-result-kept>
-        <tr v-if="opening < -0.004">
-          <td class="py-1">{{ openingLabel }} advance</td>
-          <td class="py-1 text-right">{{ formatMoney(-opening) }}</td>
-        </tr>
-        <tr>
-          <td class="py-1">Money received</td>
-          <td class="py-1 text-right">{{ formatMoney(totalOf('received')) }}</td>
-        </tr>
-        <tr>
-          <td class="py-1">Less: Refunds</td>
-          <td class="py-1 text-right">({{ formatMoney(totalOf('refunds')) }})</td>
-        </tr>
-        <tr class="font-semibold">
-          <td class="pt-1 pb-4">Money kept</td>
-          <td class="border-t border-slate-400 pt-1 pb-4 text-right">{{ formatMoney(kept) }}</td>
-        </tr>
-      </tbody>
-      <tbody data-result-sum>
-        <tr v-if="opening > 0.004">
-          <td class="py-1">{{ openingLabel }} due</td>
-          <td class="py-1 text-right">{{ formatMoney(opening) }}</td>
-        </tr>
-        <tr>
-          <td class="py-1">Passport charges</td>
-          <td class="py-1 text-right">{{ formatMoney(totalOf('charges')) }}</td>
-        </tr>
-        <tr v-if="hasSlip" data-result-slip>
-          <td class="py-1">Add: MYGRAM slip charges</td>
-          <td class="py-1 text-right">{{ formatMoney(totalOf('slip')) }}</td>
-        </tr>
-        <tr v-if="hasOther">
-          <td class="py-1">Add: Other charges</td>
-          <td class="py-1 text-right">{{ formatMoney(totalOf('other')) }}</td>
-        </tr>
-        <tr>
-          <td class="py-1">Less: Money kept</td>
-          <td class="py-1 text-right">({{ formatMoney(kept) }})</td>
-        </tr>
-        <tr class="text-lg font-bold" :class="resultTextClass(result)">
-          <td class="pt-2 uppercase" data-result-words>{{ words(result) }}</td>
-          <td class="border-t-4 border-double border-slate-500 pt-2 text-right" data-result-amount>
-            ৳ {{ formatMoney(Math.abs(result)) }}
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <!-- The statement and the signatures print together, on one page (user, 2027-01-02). -->
+    <div class="break-inside-avoid" data-result-block>
+      <!-- What it comes to: an account statement, amounts lined up (user, 2026-12-31). -->
+      <table class="ml-auto w-full max-w-md text-sm tabular-nums" data-result>
+        <tbody data-result-kept>
+          <tr v-if="opening < -0.004">
+            <td class="py-1">{{ openingLabel }} advance</td>
+            <td class="py-1 text-right">{{ formatMoney(-opening) }}</td>
+          </tr>
+          <tr>
+            <td class="py-1">Money received</td>
+            <td class="py-1 text-right">{{ formatMoney(totalOf('received')) }}</td>
+          </tr>
+          <tr>
+            <td class="py-1">Less: Refunds</td>
+            <td class="py-1 text-right">({{ formatMoney(totalOf('refunds')) }})</td>
+          </tr>
+          <tr class="font-semibold">
+            <td class="pt-1 pb-4">Money kept</td>
+            <td class="border-t border-slate-400 pt-1 pb-4 text-right">{{ formatMoney(kept) }}</td>
+          </tr>
+        </tbody>
+        <tbody data-result-sum>
+          <tr v-if="opening > 0.004">
+            <td class="py-1">{{ openingLabel }} due</td>
+            <td class="py-1 text-right">{{ formatMoney(opening) }}</td>
+          </tr>
+          <tr>
+            <td class="py-1">Passport charges</td>
+            <td class="py-1 text-right">{{ formatMoney(totalOf('charges')) }}</td>
+          </tr>
+          <tr v-if="hasSlip" data-result-slip>
+            <td class="py-1">Add: MYGRAM slip charges</td>
+            <td class="py-1 text-right">{{ formatMoney(totalOf('slip')) }}</td>
+          </tr>
+          <tr v-if="hasOther">
+            <td class="py-1">Add: Other charges</td>
+            <td class="py-1 text-right">{{ formatMoney(totalOf('other')) }}</td>
+          </tr>
+          <tr>
+            <td class="py-1">Less: Money kept</td>
+            <td class="py-1 text-right">({{ formatMoney(kept) }})</td>
+          </tr>
+          <tr class="text-lg font-bold" :class="resultTextClass(result)">
+            <td class="pt-2 uppercase" data-result-words>{{ words(result) }}</td>
+            <td
+              class="border-t-4 border-double border-slate-500 pt-2 text-right"
+              data-result-amount
+            >
+              ৳ {{ formatMoney(Math.abs(result)) }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Signatures, on the print only (user, 2027-01-02). -->
+      <div
+        class="mt-16 hidden grid-cols-4 gap-6 text-center text-xs text-slate-600 print:grid"
+        data-ledger-signatures
+      >
+        <p v-for="line in SIGNATURES" :key="line" class="border-t border-slate-400 pt-1">
+          {{ line }}
+        </p>
+      </div>
+    </div>
   </div>
 </template>

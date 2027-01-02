@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { can } from '@/lib/permissions'
-import { computed, ref, shallowRef, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type LocationQuery } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ApprovalBadge from '@/components/accounts/ApprovalBadge.vue'
@@ -13,7 +13,8 @@ import { deletePartyTransaction, fetchPartyLedger } from '@/api/accounts'
 import { useApprovalActions } from '@/composables/useApprovalActions'
 import { useToast } from '@/composables/useToast'
 import { PAYMENT_REPORT_ROLES, balanceClass, formatBalance, formatMoney } from '@/lib/accounts'
-import { toDisplayDate } from '@/lib/dates'
+import { company } from '@/data/company'
+import { toDisplayDate, todayApiDate } from '@/lib/dates'
 import { errorMessage, errorStatus } from '@/lib/errors'
 import { staffTitle } from '@/lib/pageTitle'
 import { TABLE_HEAD, TABLE_TD, TABLE_TH } from '@/lib/tableClasses'
@@ -212,9 +213,37 @@ const voucherLink = (line: LedgerLine | PendingLedgerLine) => ({
   query: { q: line.reference },
 })
 
+/** The phone in the company details may still be a [placeholder]: left off the letterhead. */
+const companyPhone = company.phone.startsWith('[') ? null : company.phone
+
 function print() {
   window.print()
 }
+
+/*
+ * The browser prints the page title on top and the address and page number at the bottom
+ * in the page margin (user, 2027-01-02: remove them): no margin while this page prints,
+ * the space kept inside instead. Only on this page, and only while printing.
+ */
+const NO_BROWSER_HEADER =
+  '@page { size: A4 portrait; margin: 0 } @media print { body { padding: 12mm } }'
+let printStyle: HTMLStyleElement | null = null
+function beforePrint() {
+  printStyle ??= Object.assign(document.createElement('style'), { textContent: NO_BROWSER_HEADER })
+  document.head.append(printStyle)
+}
+function afterPrint() {
+  printStyle?.remove()
+}
+onMounted(() => {
+  window.addEventListener('beforeprint', beforePrint)
+  window.addEventListener('afterprint', afterPrint)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeprint', beforePrint)
+  window.removeEventListener('afterprint', afterPrint)
+  afterPrint()
+})
 
 const inputClass =
   'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)] focus:border-primary-600'
@@ -253,18 +282,46 @@ const amount = (value: number) => (value ? formatMoney(value) : '')
     </div>
 
     <template v-else-if="party">
+      <!-- Letterhead, on the print only, like the vouchers (user, 2027-01-02). -->
+      <header
+        class="mb-4 hidden items-start justify-between gap-6 border-b-2 border-primary-900 pb-4 print:flex"
+        data-print-letterhead
+      >
+        <div>
+          <img src="/images/logo.png" :alt="company.name" class="h-12 w-auto" />
+          <p class="mt-2 text-xs leading-snug text-slate-600">
+            <template v-for="line in company.address" :key="line">{{ line }}<br /></template>
+            {{ company.email }}<template v-if="companyPhone"> · {{ companyPhone }}</template>
+          </p>
+        </div>
+        <div class="text-right">
+          <p class="text-xl font-bold tracking-wide text-primary-900 uppercase" data-print-title>
+            Party Ledger
+          </p>
+          <p class="mt-1 font-mono text-base font-semibold">{{ party.code }}</p>
+          <p class="text-slate-600" data-print-period>
+            <template v-if="range.from || range.to"
+              >Period: {{ range.from ? toDisplayDate(range.from) : 'Start' }} –
+              {{ range.to ? toDisplayDate(range.to) : 'Today' }}<br
+            /></template>
+            Date: {{ toDisplayDate(todayApiDate()) }}
+          </p>
+        </div>
+      </header>
       <div class="mt-2 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 class="text-2xl font-bold text-primary-900 sm:text-3xl">
             {{ party.name }}
             <span class="font-mono text-base font-semibold text-muted">{{ party.code }}</span>
           </h1>
-          <p class="mt-1 text-sm text-muted">
-            {{ party.type_label }} · {{ party.mobile }} · {{ party.address }}
+          <!-- Only the details it has (user, 2027-01-02: no empty "· ·" or bare label). -->
+          <p class="mt-1 text-sm text-muted" data-party-contact>
+            {{ [party.type_label, party.mobile, party.address].filter(Boolean).join(' · ') }}
           </p>
-          <p class="text-sm text-muted">
-            NID/Passport {{ party.nid_passport
-            }}<template v-if="party.tin_bin"> · TIN/BIN {{ party.tin_bin }}</template>
+          <p class="text-sm text-muted" data-party-ids>
+            <template v-if="party.nid_passport">NID/Passport {{ party.nid_passport }}</template
+            ><template v-if="party.nid_passport && party.tin_bin"> · </template
+            ><template v-if="party.tin_bin">TIN/BIN {{ party.tin_bin }}</template>
             <span
               v-if="!party.is_active"
               class="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-300"
